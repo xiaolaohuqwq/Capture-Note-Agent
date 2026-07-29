@@ -7,6 +7,8 @@ from pathlib import Path
 
 from jsonschema import Draft202012Validator
 
+from capturenote_worker.protocol import MAX_MESSAGE_BYTES
+
 
 def _run_worker(root: Path, data_root: Path, lines: list[str]) -> subprocess.CompletedProcess[str]:
     environment = os.environ.copy()
@@ -71,3 +73,37 @@ def test_checked_in_protocol_examples_validate() -> None:
     event_validator.validate(
         json.loads((protocol / "examples" / "ping.result.json").read_text(encoding="utf-8"))
     )
+
+
+def test_oversized_line_is_discarded_and_next_request_still_works(tmp_path: Path) -> None:
+    root = Path(__file__).parents[1]
+    oversized = "{" + ("x" * MAX_MESSAGE_BYTES) + "}"
+    ping = json.dumps({"version": 1, "request_id": "after-large", "method": "ping", "payload": {}})
+
+    result = _run_worker(root, tmp_path, [oversized, ping])
+
+    assert result.returncode == 0
+    events = [json.loads(line) for line in result.stdout.splitlines()]
+    assert any(event.get("code") == "message_too_large" for event in events)
+    assert any(
+        event.get("request_id") == "after-large" and event.get("payload") == {"message": "pong"}
+        for event in events
+    )
+
+
+def test_unknown_method_and_invalid_cancel_are_structured_errors(tmp_path: Path) -> None:
+    root = Path(__file__).parents[1]
+    lines = [
+        json.dumps({"version": 1, "request_id": "unknown", "method": "unknown", "payload": {}}),
+        json.dumps({"version": 1, "request_id": "cancel", "method": "cancel", "payload": {}}),
+    ]
+
+    result = _run_worker(root, tmp_path, lines)
+
+    events = {
+        event["request_id"]: event
+        for event in map(json.loads, result.stdout.splitlines())
+        if event.get("request_id")
+    }
+    assert events["unknown"]["code"] == "validation_error"
+    assert events["cancel"]["code"] == "validation_error"

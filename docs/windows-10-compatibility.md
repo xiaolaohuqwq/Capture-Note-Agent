@@ -19,6 +19,8 @@ Automated observations on 2026-07-30:
 - Debug x64 packaged-identity launch produced a responsive `CaptureNote` window on build 19045.
 - The app initialized its long-lived Python worker, Win32 hotkey listener, and notification-area service without an immediate process failure.
 - C# integration tests started the development worker and completed UTF-8 ping and Chinese-path capture allocation.
+- C# integration tests completed a harmless local OCR/LLM pipeline through the real Python worker, observed ordered progress, wrote PNG/TXT/Markdown artifacts, and cancelled a blocked OCR request back to a retryable `ImageSaved` stage.
+- Protocol regression tests reject and drain an oversized JSONL line before accepting the next request, reject invalid cancellation payloads, and treat accidental worker stdout as a protocol violation.
 - The PyInstaller onedir worker completed a standalone JSONL ping.
 - The generated x64 MSIX contains the complete worker directory and declares minimum version `10.0.17763.0`.
 

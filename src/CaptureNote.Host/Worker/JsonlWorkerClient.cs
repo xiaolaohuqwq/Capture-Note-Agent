@@ -16,6 +16,7 @@ public sealed class JsonlWorkerClient(WorkerClientOptions options) : IWorkerClie
     private Process? _process;
     private Task? _stdoutTask;
     private Task? _stderrTask;
+    private int _disposed;
 
     public async Task StartAsync(CancellationToken cancellationToken = default)
     {
@@ -123,6 +124,11 @@ public sealed class JsonlWorkerClient(WorkerClientOptions options) : IWorkerClie
 
     public async ValueTask DisposeAsync()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
         _lifetime.Cancel();
         var process = Interlocked.Exchange(ref _process, null);
         if (process is not null)

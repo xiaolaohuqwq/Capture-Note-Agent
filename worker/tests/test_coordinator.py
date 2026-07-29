@@ -69,6 +69,12 @@ class BlockingLlm(FakeLlm):
         raise AssertionError("unreachable")
 
 
+class EmptyOcr(FakeOcr):
+    async def recognize(self, png_path: Path) -> OcrDocument:
+        self.calls += 1
+        return OcrDocument(plain_text="   ", blocks=[], model="PP-OCRv6")
+
+
 def make_request(job_id: str) -> CaptureRequest:
     return CaptureRequest(
         job_id=job_id,
@@ -82,7 +88,7 @@ def make_request(job_id: str) -> CaptureRequest:
 def create_job(tmp_path: Path, manifests: ManifestStore) -> str:
     job_id = "a1b2c3"
     screenshot = tmp_path / "images" / "capture.png"
-    screenshot.parent.mkdir()
+    screenshot.parent.mkdir(parents=True)
     screenshot.write_bytes(b"\x89PNG\r\n\x1a\nfixture")
     job = new_pending_job(
         job_id=job_id,
@@ -248,3 +254,101 @@ async def test_cancellation_during_llm_preserves_text_saved_stage(
 
     assert manifests.load(job_id).stage == JobStage.TEXT_SAVED
     assert manifests.load(job_id).text_path.exists()
+
+
+@pytest.mark.asyncio
+async def test_empty_ocr_is_visible_failure_and_never_calls_llm(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manifests = ManifestStore(tmp_path / "jobs")
+    job_id = create_job(tmp_path, manifests)
+    ocr = EmptyOcr()
+    llm = FakeLlm()
+    monkeypatch.setattr(coordinator_module, "_create_ocr_client", lambda _config: ocr)
+    monkeypatch.setattr(coordinator_module, "_create_llm_client", lambda _config: llm)
+
+    async def emit(_kind: str, _payload: dict[str, object]) -> None:
+        return None
+
+    with pytest.raises(ValueError, match="empty"):
+        await CaptureJobCoordinator(manifests).run(make_request(job_id), emit)
+
+    assert llm.calls == 0
+    assert manifests.load(job_id).stage == JobStage.IMAGE_SAVED
+    assert not manifests.load(job_id).text_path.exists()
+
+
+@pytest.mark.asyncio
+async def test_retry_from_ocr_completed_uses_durable_text_and_reruns_llm(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manifests = ManifestStore(tmp_path / "jobs")
+    job_id = create_job(tmp_path, manifests)
+    job = manifests.load(job_id)
+    job.text_path.parent.mkdir(parents=True)
+    job.text_path.write_text("recovered text\n", encoding="utf-8")
+    manifests.transition(job, JobStage.OCR_COMPLETED)
+    ocr = FakeOcr(fail=True)
+    llm = FakeLlm()
+    monkeypatch.setattr(coordinator_module, "_create_ocr_client", lambda _config: ocr)
+    monkeypatch.setattr(coordinator_module, "_create_llm_client", lambda _config: llm)
+
+    async def emit(_kind: str, _payload: dict[str, object]) -> None:
+        return None
+
+    await CaptureJobCoordinator(manifests).run(make_request(job_id), emit)
+
+    assert ocr.calls == 0
+    assert llm.calls == 1
+
+
+@pytest.mark.asyncio
+async def test_llm_completed_is_not_durable_until_append_finishes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manifests = ManifestStore(tmp_path / "jobs")
+    job_id = create_job(tmp_path, manifests)
+    job = manifests.load(job_id)
+    job.text_path.parent.mkdir(parents=True)
+    job.text_path.write_text("recovered text\n", encoding="utf-8")
+    manifests.transition(job, JobStage.LLM_COMPLETED)
+    ocr = FakeOcr(fail=True)
+    llm = FakeLlm()
+    monkeypatch.setattr(coordinator_module, "_create_ocr_client", lambda _config: ocr)
+    monkeypatch.setattr(coordinator_module, "_create_llm_client", lambda _config: llm)
+
+    async def emit(_kind: str, _payload: dict[str, object]) -> None:
+        return None
+
+    await CaptureJobCoordinator(manifests).run(make_request(job_id), emit)
+
+    assert ocr.calls == 0
+    assert llm.calls == 1
+
+
+@pytest.mark.asyncio
+async def test_second_concurrent_job_is_rejected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first_manifests = ManifestStore(tmp_path / "jobs-first")
+    second_manifests = ManifestStore(tmp_path / "jobs-second")
+    first_id = create_job(tmp_path / "first", first_manifests)
+    second_id = create_job(tmp_path / "second", second_manifests)
+    blocking_ocr = BlockingOcr()
+    monkeypatch.setattr(coordinator_module, "_create_ocr_client", lambda _config: blocking_ocr)
+
+    async def emit(_kind: str, _payload: dict[str, object]) -> None:
+        return None
+
+    first = asyncio.create_task(
+        CaptureJobCoordinator(first_manifests).run(make_request(first_id), emit)
+    )
+    while blocking_ocr.calls == 0:
+        await asyncio.sleep(0)
+
+    with pytest.raises(RuntimeError, match="already processing"):
+        await CaptureJobCoordinator(second_manifests).run(make_request(second_id), emit)
+
+    first.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await first

@@ -18,10 +18,13 @@ public sealed partial class MainPage : Page
     private string? _failedJobId;
     private CancellationTokenSource? _captureCancellation;
     private readonly Dictionary<string, PendingJobSummary> _pendingJobs = new(StringComparer.Ordinal);
+    private readonly Stopwatch _elapsed = new();
+    private readonly DispatcherTimer _elapsedTimer = new() { Interval = TimeSpan.FromSeconds(1) };
 
     public MainPage()
     {
         InitializeComponent();
+        _elapsedTimer.Tick += (_, _) => UpdateElapsed();
     }
 
     public async Task InitializeAsync(AppServices services)
@@ -68,6 +71,9 @@ public sealed partial class MainPage : Page
         CaptureButton.IsEnabled = false;
         CancelButton.IsEnabled = true;
         _captureCancellation = new CancellationTokenSource();
+        _elapsed.Restart();
+        _elapsedTimer.Start();
+        UpdateElapsed();
         var cancellationToken = _captureCancellation.Token;
         ResetProgress();
         try
@@ -196,6 +202,9 @@ public sealed partial class MainPage : Page
         }
         finally
         {
+            _elapsed.Stop();
+            _elapsedTimer.Stop();
+            UpdateElapsed();
             _captureCancellation?.Dispose();
             _captureCancellation = null;
             CancelButton.IsEnabled = false;
@@ -563,6 +572,9 @@ public sealed partial class MainPage : Page
         SummaryIcon.ClearValue(ForegroundProperty);
         SavedIcon.ClearValue(ForegroundProperty);
     }
+
+    private void UpdateElapsed() =>
+        ElapsedText.Text = $"Elapsed {_elapsed.Elapsed:mm\\:ss}";
 
     private void ShowMessage(string message, InfoBarSeverity severity)
     {

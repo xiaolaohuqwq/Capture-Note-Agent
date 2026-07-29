@@ -95,7 +95,13 @@ class WorkerServer:
             line = await asyncio.to_thread(sys.stdin.buffer.readline, MAX_MESSAGE_BYTES + 2)
             if not line:
                 break
-            if len(line) > MAX_MESSAGE_BYTES or not line.endswith(b"\n"):
+            if not line.endswith(b"\n"):
+                await self._discard_line_remainder()
+                await self.emit(
+                    "", "error", code="message_too_large", message="message exceeds limit"
+                )
+                continue
+            if len(line) - 1 > MAX_MESSAGE_BYTES:
                 await self.emit(
                     "", "error", code="message_too_large", message="message exceeds limit"
                 )
@@ -146,6 +152,13 @@ class WorkerServer:
             self._tasks[request.request_id] = task
             task.add_done_callback(lambda _task, rid=request.request_id: self._tasks.pop(rid, None))
         await asyncio.gather(*list(self._tasks.values()), return_exceptions=True)
+
+    @staticmethod
+    async def _discard_line_remainder() -> None:
+        while True:
+            remainder = await asyncio.to_thread(sys.stdin.buffer.readline, MAX_MESSAGE_BYTES + 2)
+            if not remainder or remainder.endswith(b"\n"):
+                return
 
     async def _dispatch(self, request: Request) -> None:
         try:

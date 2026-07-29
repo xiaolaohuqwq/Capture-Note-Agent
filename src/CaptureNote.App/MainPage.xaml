@@ -42,11 +42,18 @@
                                 <TextBlock
                                     x:Name="StatusText"
                                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                    Text="Starting worker..." />
+                                    Text="Starting worker..."
+                                    TextWrapping="Wrap" />
+                                <TextBlock
+                                    x:Name="ElapsedText"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Text="Elapsed 00:00"
+                                    TextWrapping="Wrap" />
                             </StackPanel>
                             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
                                 <Button
                                     x:Name="CancelButton"
+                                    AutomationProperties.Name="Cancel active capture"
                                     Click="CancelButton_Click"
                                     IsEnabled="False"
                                     ToolTipService.ToolTip="Cancel active capture">
@@ -54,6 +61,7 @@
                                 </Button>
                                 <Button
                                     x:Name="CaptureButton"
+                                    AutomationProperties.Name="Capture a screen region"
                                     Click="CaptureButton_Click"
                                     Style="{StaticResource AccentButtonStyle}"
                                     ToolTipService.ToolTip="Capture a screen region">
@@ -141,6 +149,7 @@
                             <TextBlock FontWeight="SemiBold" Text="Incomplete captures" />
                             <ComboBox
                                 x:Name="PendingJobsBox"
+                                AutomationProperties.Name="Incomplete captures"
                                 HorizontalAlignment="Stretch"
                                 SelectionChanged="PendingJobsBox_SelectionChanged" />
                         </StackPanel>
@@ -162,7 +171,11 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <TextBox x:Name="NotesRootBox" IsReadOnly="True" PlaceholderText="Choose a notes directory" />
-                                <Button Grid.Column="1" Click="ChooseFolder_Click" ToolTipService.ToolTip="Choose notes folder">
+                                <Button
+                                    Grid.Column="1"
+                                    AutomationProperties.Name="Choose notes folder"
+                                    Click="ChooseFolder_Click"
+                                    ToolTipService.ToolTip="Choose notes folder">
                                     <SymbolIcon Symbol="Folder" />
                                 </Button>
                             </Grid>
