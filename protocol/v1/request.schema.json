@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://capturenote.local/protocol/v1/request.schema.json",
+  "type": "object",
+  "required": ["version", "request_id", "method", "payload"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "const": 1 },
+    "request_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "method": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "payload": { "type": "object" }
+  }
+}

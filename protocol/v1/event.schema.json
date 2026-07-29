@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://capturenote.local/protocol/v1/event.schema.json",
+  "type": "object",
+  "required": ["version", "request_id", "type"],
+  "additionalProperties": true,
+  "properties": {
+    "version": { "const": 1 },
+    "request_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "type": { "enum": ["ready", "progress", "result", "error", "cancelled"] }
+  }
+}

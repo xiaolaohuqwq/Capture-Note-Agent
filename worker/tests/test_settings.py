@@ -1,0 +1,53 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from capturenote_worker.settings import AppSettings, SettingsStore
+
+
+def test_defaults_and_atomic_round_trip(tmp_path: Path) -> None:
+    store = SettingsStore(tmp_path / "CaptureNote" / "settings.json")
+    settings = AppSettings(notes_root=(tmp_path / "笔记").resolve())
+
+    store.save(settings)
+
+    assert store.load() == settings
+    raw = store.path.read_text(encoding="utf-8")
+    assert "api_key" not in raw.lower()
+    assert not list(store.path.parent.glob("*.tmp-*"))
+
+
+def test_invalid_url_template_and_schema_rejected(tmp_path: Path) -> None:
+    with pytest.raises(ValidationError):
+        AppSettings(llm_base_url="api.example.test")
+    with pytest.raises(ValidationError):
+        AppSettings(note_template="{{unknown}}")
+
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"schema_version": 99}), encoding="utf-8")
+    with pytest.raises(ValueError, match="schema"):
+        SettingsStore(path).load()
+
+
+def test_pascal_case_schema_one_settings_are_migrated(tmp_path: Path) -> None:
+    path = tmp_path / "settings.json"
+    path.write_text(
+        json.dumps(
+            {
+                "SchemaVersion": 1,
+                "Hotkey": "Ctrl+Shift+K",
+                "LlmBaseUrl": "https://provider.test/v1",
+                "LlmModel": "custom-model",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    settings = SettingsStore(path).load()
+
+    assert settings.hotkey == "Ctrl+Shift+K"
+    assert settings.llm_base_url == "https://provider.test/v1"

@@ -1,0 +1,177 @@
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+import capturenote_worker.coordinator as coordinator_module
+from capturenote_worker.coordinator import CaptureJobCoordinator, new_pending_job
+from capturenote_worker.models import CaptureRequest, JobStage, OcrBlock, OcrDocument
+from capturenote_worker.notes import DEFAULT_TEMPLATE
+from capturenote_worker.reliability import ManifestStore
+
+
+class FakeOcr:
+    def __init__(self, *, fail: bool = False) -> None:
+        self.calls = 0
+        self.fail = fail
+
+    async def recognize(self, png_path: Path) -> OcrDocument:
+        self.calls += 1
+        if self.fail:
+            raise RuntimeError("OCR failed")
+        return OcrDocument(
+            plain_text="durable OCR text",
+            blocks=[OcrBlock(text="durable OCR text")],
+            model="PP-OCRv6",
+        )
+
+    async def aclose(self) -> None:
+        return None
+
+
+class FakeLlm:
+    def __init__(self, *, fail: bool = False) -> None:
+        self.calls = 0
+        self.fail = fail
+
+    async def summarize(self, ocr_text: str, prompt: str) -> str:
+        self.calls += 1
+        if self.fail:
+            raise RuntimeError("LLM failed")
+        return "summary"
+
+    async def aclose(self) -> None:
+        return None
+
+
+def make_request(job_id: str) -> CaptureRequest:
+    return CaptureRequest(
+        job_id=job_id,
+        ocr={"base_url": "https://ocr.test", "endpoint": "/ocr"},
+        llm={"base_url": "https://llm.test", "model": "model"},
+        prompt="prompt",
+        note_template=DEFAULT_TEMPLATE,
+    )
+
+
+def create_job(tmp_path: Path, manifests: ManifestStore) -> str:
+    job_id = "a1b2c3"
+    screenshot = tmp_path / "images" / "capture.png"
+    screenshot.parent.mkdir()
+    screenshot.write_bytes(b"\x89PNG\r\n\x1a\nfixture")
+    job = new_pending_job(
+        job_id=job_id,
+        captured_at=datetime(2026, 7, 30, 12, tzinfo=UTC),
+        ocr_model="PP-OCRv6",
+        llm_model="model",
+        screenshot_path=screenshot,
+        text_path=tmp_path / "texts" / "capture.txt",
+        note_path=tmp_path / "2026-07-30.md",
+    )
+    manifests.save(job)
+    return job_id
+
+
+@pytest.mark.asyncio
+async def test_happy_path_orders_stages_and_deletes_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manifests = ManifestStore(tmp_path / "jobs")
+    job_id = create_job(tmp_path, manifests)
+    ocr = FakeOcr()
+    llm = FakeLlm()
+    monkeypatch.setattr(coordinator_module, "_create_ocr_client", lambda _config: ocr)
+    monkeypatch.setattr(coordinator_module, "_create_llm_client", lambda _config: llm)
+    events: list[str] = []
+
+    async def emit(_kind: str, payload: dict[str, object]) -> None:
+        events.append(str(payload["stage"]))
+
+    result = await CaptureJobCoordinator(manifests).run(make_request(job_id), emit)
+
+    assert result.summary == "summary"
+    assert events == ["ImageSaved", "OcrCompleted", "TextSaved", "LlmCompleted", "NoteAppended"]
+    assert not manifests.path_for(job_id).exists()
+    assert (tmp_path / "texts" / "capture.txt").read_text(encoding="utf-8") == "durable OCR text\n"
+    note = (tmp_path / "2026-07-30.md").read_text(encoding="utf-8")
+    assert note.count(f"<!-- capturenote:{job_id} -->") == 1
+
+
+@pytest.mark.asyncio
+async def test_llm_failure_preserves_png_txt_and_retry_skips_ocr(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manifests = ManifestStore(tmp_path / "jobs")
+    job_id = create_job(tmp_path, manifests)
+    first_ocr = FakeOcr()
+    failing_llm = FakeLlm(fail=True)
+    monkeypatch.setattr(coordinator_module, "_create_ocr_client", lambda _config: first_ocr)
+    monkeypatch.setattr(coordinator_module, "_create_llm_client", lambda _config: failing_llm)
+
+    async def emit(_kind: str, _payload: dict[str, object]) -> None:
+        return None
+
+    with pytest.raises(RuntimeError, match="LLM"):
+        await CaptureJobCoordinator(manifests).run(make_request(job_id), emit)
+    assert manifests.load(job_id).stage == JobStage.TEXT_SAVED
+    assert manifests.load(job_id).screenshot_path.exists()
+    assert manifests.load(job_id).text_path.exists()
+
+    retry_ocr = FakeOcr(fail=True)
+    successful_llm = FakeLlm()
+    monkeypatch.setattr(coordinator_module, "_create_ocr_client", lambda _config: retry_ocr)
+    monkeypatch.setattr(coordinator_module, "_create_llm_client", lambda _config: successful_llm)
+    await CaptureJobCoordinator(manifests).run(make_request(job_id), emit)
+
+    assert retry_ocr.calls == 0
+    assert successful_llm.calls == 1
+
+
+@pytest.mark.asyncio
+async def test_existing_marker_prevents_duplicate_append(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manifests = ManifestStore(tmp_path / "jobs")
+    job_id = create_job(tmp_path, manifests)
+    job = manifests.load(job_id)
+    job.note_path.write_text(f"entry\n<!-- capturenote:{job_id} -->\n", encoding="utf-8")
+    monkeypatch.setattr(
+        coordinator_module,
+        "_create_ocr_client",
+        lambda _config: pytest.fail("OCR must not run"),
+    )
+
+    async def emit(_kind: str, _payload: dict[str, Any]) -> None:
+        return None
+
+    await CaptureJobCoordinator(manifests).run(make_request(job_id), emit)
+
+    assert job.note_path.read_text(encoding="utf-8").count(f"capturenote:{job_id}") == 1
+    assert not manifests.path_for(job_id).exists()
+
+
+@pytest.mark.asyncio
+async def test_ocr_failure_preserves_image_and_does_not_call_llm(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manifests = ManifestStore(tmp_path / "jobs")
+    job_id = create_job(tmp_path, manifests)
+    ocr = FakeOcr(fail=True)
+    llm = FakeLlm()
+    monkeypatch.setattr(coordinator_module, "_create_ocr_client", lambda _config: ocr)
+    monkeypatch.setattr(coordinator_module, "_create_llm_client", lambda _config: llm)
+
+    async def emit(_kind: str, _payload: dict[str, object]) -> None:
+        return None
+
+    with pytest.raises(RuntimeError, match="OCR"):
+        await CaptureJobCoordinator(manifests).run(make_request(job_id), emit)
+
+    job = manifests.load(job_id)
+    assert job.stage == JobStage.IMAGE_SAVED
+    assert job.screenshot_path.exists()
+    assert not job.text_path.exists()
+    assert llm.calls == 0
