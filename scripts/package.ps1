@@ -69,14 +69,22 @@ try {
         -p:Platform=x64 `
         -p:GenerateAppxPackageOnBuild=true `
         -p:AppxPackageSigningEnabled=false `
-        -p:AppxBundle=Never
+        -p:AppxBundle=Never `
+        -p:DebugSymbols=false `
+        -p:DebugType=None
     Assert-LastExitCode "dotnet publish"
 
-    $packagedWorker = Get-ChildItem `
+    $msix = Get-ChildItem `
         -Path (Join-Path $repositoryRoot "src\CaptureNote.App\AppPackages") `
-        -Filter capturenote-worker.exe `
-        -Recurse | Select-Object -First 1
-    if ($null -eq $packagedWorker) {
+        -Filter *.msix `
+        -Recurse | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if ($null -eq $msix) {
+        throw "The packaged MSIX was not created."
+    }
+
+    $packageEntries = tar -tf $msix.FullName
+    Assert-LastExitCode "MSIX content inspection"
+    if ($packageEntries -notcontains "worker/capturenote-worker.exe") {
         throw "The app output does not contain the bundled worker executable."
     }
 }
