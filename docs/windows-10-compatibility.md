@@ -23,6 +23,7 @@ Automated observations on 2026-07-30:
 - Protocol regression tests reject and drain an oversized JSONL line before accepting the next request, reject invalid cancellation payloads, and treat accidental worker stdout as a protocol violation.
 - The PyInstaller onedir worker completed a standalone JSONL ping.
 - The generated x64 MSIX contains the complete worker directory and declares minimum version `10.0.17763.0`.
+- The self-contained portable x64 app launched from a temporary extraction of the final ZIP, initialized its bundled worker and tray icon, and remained responsive for 75 seconds without package identity or a trusted certificate.
 
 Interactive status remains intentionally unclaimed until a person completes `docs/manual-test-checklist.md`.
 

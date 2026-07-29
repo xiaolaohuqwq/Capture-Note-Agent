@@ -35,7 +35,7 @@ public sealed partial class MainWindow : Window
         var services = new AppServices(
             _worker,
             new WindowsScreenCaptureService(),
-            new CredentialLockerSecretStore(),
+            new WindowsCredentialManagerSecretStore(),
             _hotkey,
             handle,
             AppWindow.Hide,
@@ -118,4 +118,3 @@ public sealed partial class MainWindow : Window
             : WorkerClientOptions.Development(directory.FullName);
     }
 }
-

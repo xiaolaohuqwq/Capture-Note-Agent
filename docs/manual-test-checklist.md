@@ -29,15 +29,15 @@ Record the Windows build, display layout/scaling, provider contract, and result 
 - [ ] Generated Markdown has forward-slash relative links and renders its image in the real editor.
 - [ ] Worker stdout is JSONL-only and logs/stderr contain no key, OCR text, prompt, screenshot bytes, or summary.
 
-## UI and packaged release
+## UI and portable release
 
 - [ ] Fresh launch with no settings presents a clear setup path.
 - [ ] Keyboard navigation, screen-reader labels, visible focus, light/dark/high-contrast themes, and text wrapping are usable.
 - [ ] UI remains usable without overlap at 100%, 150%, and 200% scaling.
-- [ ] Credential Locker persists both keys across an app restart.
+- [ ] Windows Credential Manager persists both keys across an app restart.
 - [ ] Worker starts and handles cancellation/failure without opening a console window.
-- [ ] Signed x64 MSIX installs after explicitly trusting the adjacent development `.cer`.
-- [ ] Installed manifest and runtime retain minimum Windows version `10.0.17763.0` and use no unguarded Windows 11-only API.
-- [ ] Installed app completes a harmless end-to-end capture using its bundled worker.
-- [ ] Installed app still works when Python, `uv`, the repository, and development `.venv` are absent from `PATH`.
-- [ ] Uninstall leaves the user-selected notes directory intact.
+- [ ] The x64 ZIP runs after extraction without installing a certificate, .NET, Python, or `uv`.
+- [ ] The portable runtime retains minimum Windows version `10.0.17763.0` and uses no unguarded Windows 11-only API.
+- [ ] The portable app completes a harmless end-to-end capture using its bundled worker.
+- [ ] The portable app still works when Python, `uv`, the repository, and development `.venv` are absent from `PATH`.
+- [ ] Deleting the portable app folder leaves the user-selected notes directory intact.

@@ -19,21 +19,25 @@ public sealed class TrayIconService : ITrayIconService
     private readonly nint _windowHandle;
     private readonly SubclassProcedure _procedure;
     private readonly nint _icon;
+    private GCHandle _procedureHandle;
     private NotifyIconData _data;
 
     public TrayIconService(nint windowHandle, string iconPath)
     {
         _windowHandle = windowHandle;
         _procedure = WindowProcedure;
+        _procedureHandle = GCHandle.Alloc(_procedure);
         _icon = LoadImage(0, iconPath, ImageIcon, 0, 0, LoadFromFile);
         if (_icon == 0)
         {
+            _procedureHandle.Free();
             throw new InvalidOperationException("Could not load the CaptureNote tray icon.");
         }
 
         if (!SetWindowSubclass(_windowHandle, _procedure, SubclassId, 0))
         {
             DestroyIcon(_icon);
+            _procedureHandle.Free();
             throw new InvalidOperationException("Could not attach the tray icon listener.");
         }
 
@@ -69,6 +73,10 @@ public sealed class TrayIconService : ITrayIconService
         }
 
         RemoveWindowSubclass(_windowHandle, _procedure, SubclassId);
+        if (_procedureHandle.IsAllocated)
+        {
+            _procedureHandle.Free();
+        }
         if (_icon != 0)
         {
             DestroyIcon(_icon);
@@ -246,4 +254,3 @@ public sealed class TrayIconService : ITrayIconService
     [DllImport("comctl32.dll")]
     private static extern nint DefSubclassProc(nint window, uint message, nuint wParam, nint lParam);
 }
-
