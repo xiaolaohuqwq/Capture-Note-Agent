@@ -9,6 +9,8 @@ $repositoryRoot = Split-Path -Parent $PSScriptRoot
 $workerOutput = Join-Path $repositoryRoot "artifacts\worker"
 $workerDirectory = Join-Path $workerOutput "capturenote-worker"
 $workerExecutable = Join-Path $workerDirectory "capturenote-worker.exe"
+$developmentCer = Join-Path $repositoryRoot "artifacts\CaptureNote.Development.cer"
+$developmentCertificate = $null
 
 function Assert-LastExitCode([string]$Step) {
     if ($LASTEXITCODE -ne 0) {
@@ -64,11 +66,26 @@ try {
     Assert-LastExitCode "dotnet build"
     dotnet test CaptureNote.slnx -c $Configuration --no-build
     Assert-LastExitCode "dotnet test"
+
+    $developmentCertificate = New-SelfSignedCertificate `
+        -Type Custom `
+        -Subject "CN=AppPublisher" `
+        -FriendlyName "CaptureNote Development" `
+        -CertStoreLocation "Cert:\CurrentUser\My" `
+        -KeyAlgorithm RSA `
+        -KeyLength 2048 `
+        -HashAlgorithm SHA256 `
+        -KeyExportPolicy Exportable `
+        -KeyUsage DigitalSignature `
+        -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.3")
+    Export-Certificate -Cert $developmentCertificate -FilePath $developmentCer | Out-Null
+
     dotnet publish src/CaptureNote.App/CaptureNote.App.csproj `
         -c $Configuration `
         -p:Platform=x64 `
         -p:GenerateAppxPackageOnBuild=true `
-        -p:AppxPackageSigningEnabled=false `
+        -p:AppxPackageSigningEnabled=true `
+        -p:PackageCertificateThumbprint=$($developmentCertificate.Thumbprint) `
         -p:AppxBundle=Never `
         -p:DebugSymbols=false `
         -p:DebugType=None
@@ -87,7 +104,12 @@ try {
     if ($packageEntries -notcontains "worker/capturenote-worker.exe") {
         throw "The app output does not contain the bundled worker executable."
     }
+
+    Copy-Item -LiteralPath $developmentCer -Destination $msix.DirectoryName -Force
 }
 finally {
+    if ($null -ne $developmentCertificate) {
+        Remove-Item -LiteralPath $developmentCertificate.PSPath -Force
+    }
     Pop-Location
 }

@@ -1,6 +1,6 @@
 # Installation and configuration
 
-The x64 MSIX development package is produced by `scripts/package.ps1`. A local self-signed certificate is suitable only for development testing and must be trusted explicitly on the test machine. Public distribution requires an appropriate trusted signing identity.
+The x64 MSIX development package is produced by `scripts/package.ps1`. It creates a temporary self-signed code-signing identity, signs the MSIX, exports `CaptureNote.Development.cer` beside the package, and removes the temporary private key from the personal certificate store. Trust that `.cer` explicitly under the current user's **Trusted People** store before installing the MSIX. This certificate is suitable only for development testing; public distribution requires an appropriate trusted signing identity.
 
 On first launch, choose the notes root, configure both provider contracts, store API keys, and select a global shortcut. The app remains in the notification area when its window is closed; use tray Exit to stop it.
 
