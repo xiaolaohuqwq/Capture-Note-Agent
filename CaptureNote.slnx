@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/CaptureNote.App/CaptureNote.App.csproj" />
+    <Project Path="src/CaptureNote.Host/CaptureNote.Host.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/CaptureNote.Host.Tests/CaptureNote.Host.Tests.csproj" />
+  </Folder>
+</Solution>

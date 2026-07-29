@@ -1,0 +1,10 @@
+{
+  "profiles": {
+    "CaptureNote.App (Package)": {
+      "commandName": "MsixPackage"
+    },
+    "CaptureNote.App (Unpackaged)": {
+      "commandName": "Project"
+    }
+  }
+}
