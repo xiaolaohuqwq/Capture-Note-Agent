@@ -4,10 +4,15 @@ import json
 import os
 import subprocess
 from pathlib import Path
+from typing import Protocol, cast
 
 from jsonschema import Draft202012Validator
 
 from capturenote_worker.protocol import MAX_MESSAGE_BYTES
+
+
+class Validator(Protocol):
+    def validate(self, instance: object) -> None: ...
 
 
 def _run_worker(root: Path, data_root: Path, lines: list[str]) -> subprocess.CompletedProcess[str]:
@@ -52,7 +57,7 @@ def test_ping_utf8_version_and_malformed_requests(tmp_path: Path) -> None:
     event_schema = json.loads(
         (root.parent / "protocol" / "v1" / "event.schema.json").read_text(encoding="utf-8")
     )
-    validator = Draft202012Validator(event_schema)
+    validator = cast(Validator, Draft202012Validator(event_schema))
     for event in events:
         validator.validate(event)
 
@@ -63,10 +68,10 @@ def test_checked_in_protocol_examples_validate() -> None:
     request_schema = json.loads((protocol / "request.schema.json").read_text(encoding="utf-8"))
     event_schema = json.loads((protocol / "event.schema.json").read_text(encoding="utf-8"))
 
-    Draft202012Validator(request_schema).validate(
+    cast(Validator, Draft202012Validator(request_schema)).validate(
         json.loads((protocol / "examples" / "ping.request.json").read_text(encoding="utf-8"))
     )
-    event_validator = Draft202012Validator(event_schema)
+    event_validator = cast(Validator, Draft202012Validator(event_schema))
     event_validator.validate(
         json.loads((protocol / "examples" / "ready.event.json").read_text(encoding="utf-8"))
     )

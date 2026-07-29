@@ -2,6 +2,8 @@ plan.md
 .env
 .env.*
 !.env.example
+sample1.py
+sample2.py
 .vs/
 **/bin/
 **/obj/

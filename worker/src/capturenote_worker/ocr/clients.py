@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import asyncio
 import base64
+import json
 import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any
+from typing import Never, cast
+from urllib.parse import quote, urlparse
 
 import httpx
 
@@ -39,8 +42,9 @@ class _PaddleClient:
         timeout_seconds: float = 60,
         client: httpx.AsyncClient | None = None,
         model: str,
-        normalize: Callable[[Mapping[str, Any], str], OcrDocument],
+        normalize: Callable[[Mapping[str, object], str], OcrDocument],
         extra_payload: Mapping[str, object] | None = None,
+        hosted_optional_payload: Mapping[str, object] | None = None,
         logger: SafeLogger | None = None,
     ) -> None:
         self.url = base_url.rstrip("/") + endpoint
@@ -50,10 +54,19 @@ class _PaddleClient:
         self.model = model
         self._normalize = normalize
         self._extra_payload = dict(extra_payload or {})
+        self._hosted_optional_payload = dict(hosted_optional_payload or {})
+        self._timeout_seconds = timeout_seconds
+        self._is_hosted_jobs_api = urlparse(self.url).path.rstrip("/").endswith("/jobs")
         self._logger = logger
 
     async def recognize(self, png_path: Path) -> OcrDocument:
         png = await _read_png(png_path)
+        if self._is_hosted_jobs_api:
+            return await self._recognize_hosted(png_path.name, png)
+
+        return await self._recognize_self_hosted(png)
+
+    async def _recognize_self_hosted(self, png: bytes) -> OcrDocument:
         payload: dict[str, object] = {
             "file": base64.b64encode(png).decode("ascii"),
             "fileType": 1,
@@ -69,11 +82,12 @@ class _PaddleClient:
             self._log_response(response, started, response.headers.get("x-request-id", ""))
         raise_redacted(response, "OCR provider")
         try:
-            data = response.json()
+            raw_data: object = response.json()
         except ValueError as exc:
             self._log_response(response, started, response.headers.get("x-request-id", ""))
             raise ProviderError("OCR provider returned malformed JSON") from exc
-        if not isinstance(data, Mapping):
+        data = _as_string_mapping(raw_data)
+        if data is None:
             self._log_response(response, started, response.headers.get("x-request-id", ""))
             raise ProviderError("OCR provider returned a malformed response")
         try:
@@ -83,6 +97,141 @@ class _PaddleClient:
             raise
         self._log_response(response, started, document.request_id or "")
         return document
+
+    async def _recognize_hosted(self, filename: str, png: bytes) -> OcrDocument:
+        started = time.perf_counter()
+
+        async def submit() -> httpx.Response:
+            return await self._client.post(
+                self.url,
+                headers=self.headers,
+                data={
+                    "model": self.model,
+                    "optionalPayload": json.dumps(
+                        self._hosted_optional_payload,
+                        ensure_ascii=True,
+                        separators=(",", ":"),
+                    ),
+                },
+                files={"file": (filename, png, "image/png")},
+            )
+
+        response = await request_with_retry(submit)
+        self._raise_for_status(response, started)
+        submission = self._response_mapping(response, started)
+        submission_data = _as_string_mapping(submission.get("data"))
+        if submission_data is None:
+            self._malformed(response, started)
+        job_id = submission_data.get("jobId")
+        if not isinstance(job_id, str) or not job_id.strip():
+            self._malformed(response, started)
+        job_id = job_id.strip()
+
+        result_url = await self._poll_hosted_job(job_id, started)
+
+        async def download_result() -> httpx.Response:
+            return await self._client.get(result_url)
+
+        result_response = await request_with_retry(download_result)
+        self._raise_for_status(result_response, started, job_id)
+        try:
+            document = self._normalize_jsonl(result_response.text, job_id)
+        except ProviderError:
+            self._log_response(result_response, started, job_id)
+            raise
+        self._log_response(result_response, started, job_id)
+        return document
+
+    async def _poll_hosted_job(self, job_id: str, started: float) -> str:
+        poll_url = f"{self.url.rstrip('/')}/{quote(job_id, safe='')}"
+        deadline = time.monotonic() + self._timeout_seconds
+        while True:
+
+            async def poll() -> httpx.Response:
+                return await self._client.get(poll_url, headers=self.headers)
+
+            response = await request_with_retry(poll)
+            self._raise_for_status(response, started, job_id)
+            envelope = self._response_mapping(response, started, job_id)
+            data = _as_string_mapping(envelope.get("data"))
+            if data is None:
+                self._malformed(response, started, job_id)
+            state = data.get("state")
+            if state == "done":
+                result_urls = _as_string_mapping(data.get("resultUrl"))
+                if result_urls is None:
+                    self._malformed(response, started, job_id)
+                json_url = result_urls.get("jsonUrl")
+                if not isinstance(json_url, str) or not _is_http_url(json_url):
+                    self._malformed(response, started, job_id)
+                return json_url
+            if state == "failed":
+                self._log_response(response, started, job_id)
+                raise ProviderError("OCR hosted job failed")
+            if state not in {"pending", "running"}:
+                self._malformed(response, started, job_id)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                self._log_response(response, started, job_id)
+                raise ProviderError("OCR hosted job timed out")
+            await asyncio.sleep(min(5.0, remaining))
+
+    def _normalize_jsonl(self, value: str, job_id: str) -> OcrDocument:
+        documents: list[OcrDocument] = []
+        for line in value.splitlines():
+            if not line.strip():
+                continue
+            try:
+                raw_payload: object = json.loads(line)
+            except json.JSONDecodeError as exc:
+                raise ProviderError("OCR provider returned malformed JSONL") from exc
+            payload = _as_string_mapping(raw_payload)
+            if payload is None:
+                raise ProviderError("OCR provider returned malformed JSONL")
+            documents.append(self._normalize(payload, self.model))
+        if not documents:
+            raise ProviderError("OCR provider returned an empty JSONL result")
+        return OcrDocument(
+            plain_text="\n\n".join(document.plain_text for document in documents),
+            blocks=[block for document in documents for block in document.blocks],
+            model=self.model,
+            request_id=job_id,
+        )
+
+    def _raise_for_status(
+        self,
+        response: httpx.Response,
+        started: float,
+        request_id: str = "",
+    ) -> None:
+        if not response.is_success:
+            self._log_response(response, started, request_id)
+        raise_redacted(response, "OCR provider")
+
+    def _response_mapping(
+        self,
+        response: httpx.Response,
+        started: float,
+        request_id: str = "",
+    ) -> Mapping[str, object]:
+        try:
+            raw_value: object = response.json()
+        except ValueError as exc:
+            self._log_response(response, started, request_id)
+            raise ProviderError("OCR provider returned malformed JSON") from exc
+        value = _as_string_mapping(raw_value)
+        if value is None:
+            self._malformed(response, started, request_id)
+        return value
+
+    def _malformed(
+        self,
+        response: httpx.Response,
+        started: float,
+        request_id: str = "",
+    ) -> Never:
+        self._log_response(response, started, request_id)
+        raise ProviderError("OCR provider returned a malformed response")
 
     async def aclose(self) -> None:
         if self._owns_client:
@@ -102,12 +251,24 @@ class _PaddleClient:
 
 
 async def _read_png(path: Path) -> bytes:
-    import asyncio
-
     data = await asyncio.to_thread(path.read_bytes)
     if not data.startswith(b"\x89PNG\r\n\x1a\n"):
         raise ValueError("capture artifact is not a PNG")
     return data
+
+
+def _is_http_url(value: str) -> bool:
+    parsed = urlparse(value)
+    return parsed.scheme in {"http", "https"} and bool(parsed.netloc)
+
+
+def _as_string_mapping(value: object) -> Mapping[str, object] | None:
+    if not isinstance(value, Mapping):
+        return None
+    untyped = cast(Mapping[object, object], value)
+    if not all(isinstance(key, str) for key in untyped):
+        return None
+    return cast(Mapping[str, object], untyped)
 
 
 class PpOcrV6Client(_PaddleClient):
@@ -132,6 +293,11 @@ class PpOcrV6Client(_PaddleClient):
             logger=logger,
             model="PP-OCRv6",
             normalize=normalize_pp_ocr_v6,
+            hosted_optional_payload={
+                "useDocOrientationClassify": False,
+                "useDocUnwarping": False,
+                "useTextlineOrientation": False,
+            },
         )
 
 
@@ -157,4 +323,9 @@ class PaddleOcrVl16Client(_PaddleClient):
             logger=logger,
             model="PaddleOCR-VL-1.6",
             normalize=normalize_vl16,
+            hosted_optional_payload={
+                "useDocOrientationClassify": False,
+                "useDocUnwarping": False,
+                "useChartRecognition": False,
+            },
         )

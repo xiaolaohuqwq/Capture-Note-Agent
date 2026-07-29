@@ -28,7 +28,7 @@ try {
     Assert-LastExitCode "ruff check"
     uv run --project worker ruff format --check .
     Assert-LastExitCode "ruff format"
-    uv run --project worker pyright
+    uv run --project worker pyright --project worker
     Assert-LastExitCode "pyright"
 
     uv run --project worker pyinstaller `

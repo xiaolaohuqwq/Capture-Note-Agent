@@ -84,7 +84,7 @@ class CaptureJobCoordinator:
             await emit("progress", {"stage": JobStage.TEXT_SAVED.value})
         else:
             ocr_config = request.ocr
-            ocr_client = _create_ocr_client(ocr_config)
+            ocr_client = create_ocr_client(ocr_config)
             try:
                 document = await ocr_client.recognize(job.screenshot_path)
             finally:
@@ -100,7 +100,7 @@ class CaptureJobCoordinator:
 
         if len(document.plain_text) > request.max_ocr_characters_for_llm:
             raise ValueError("OCR text exceeds the configured LLM character limit")
-        llm = _create_llm_client(request.llm)
+        llm = create_llm_client(request.llm)
         try:
             summary = await llm.summarize(document.plain_text, request.prompt)
         finally:
@@ -144,21 +144,27 @@ async def _atomic_text_write(path: Path, value: str) -> None:
     await asyncio.to_thread(write)
 
 
-def _create_ocr_client(config: OcrRuntimeConfig) -> PpOcrV6Client | PaddleOcrVl16Client:
-    common = {
-        "base_url": str(config.base_url),
-        "endpoint": config.endpoint,
-        "api_key": config.api_key,
-        "auth_scheme": config.auth_scheme,
-        "timeout_seconds": config.timeout_seconds,
-        "logger": SafeLogger(),
-    }
+def create_ocr_client(config: OcrRuntimeConfig) -> PpOcrV6Client | PaddleOcrVl16Client:
     if config.mode == OcrMode.PADDLE_OCR_VL_16:
-        return PaddleOcrVl16Client(**common)
-    return PpOcrV6Client(**common)
+        return PaddleOcrVl16Client(
+            base_url=str(config.base_url),
+            endpoint=config.endpoint,
+            api_key=config.api_key,
+            auth_scheme=config.auth_scheme,
+            timeout_seconds=config.timeout_seconds,
+            logger=SafeLogger(),
+        )
+    return PpOcrV6Client(
+        base_url=str(config.base_url),
+        endpoint=config.endpoint,
+        api_key=config.api_key,
+        auth_scheme=config.auth_scheme,
+        timeout_seconds=config.timeout_seconds,
+        logger=SafeLogger(),
+    )
 
 
-def _create_llm_client(config: LlmRuntimeConfig) -> OpenAiCompatibleClient:
+def create_llm_client(config: LlmRuntimeConfig) -> OpenAiCompatibleClient:
     return OpenAiCompatibleClient(
         base_url=str(config.base_url),
         api_key=config.api_key,

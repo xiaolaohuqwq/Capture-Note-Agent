@@ -1,12 +1,25 @@
 from __future__ import annotations
 
 import time
-from typing import Any
 
 import httpx
+from pydantic import BaseModel
 
 from capturenote_worker.http import ProviderError, raise_redacted, request_with_retry
 from capturenote_worker.logging import SafeLogger
+
+
+class _ChatMessage(BaseModel):
+    content: str
+
+
+class _ChatChoice(BaseModel):
+    message: _ChatMessage
+
+
+class _ChatResponse(BaseModel):
+    id: str | None = None
+    choices: list[_ChatChoice]
 
 
 class OpenAiCompatibleClient:
@@ -57,18 +70,13 @@ class OpenAiCompatibleClient:
             self._log_response(response, started, response.headers.get("x-request-id", ""))
         raise_redacted(response, "LLM provider")
         try:
-            data: Any = response.json()
-            request_id_value = (
-                data.get("id") or response.headers.get("x-request-id", "")
-                if isinstance(data, dict)
-                else response.headers.get("x-request-id", "")
-            )
-            request_id = request_id_value if isinstance(request_id_value, str) else ""
+            data = _ChatResponse.model_validate(response.json())
+            request_id = data.id or response.headers.get("x-request-id", "")
             self._log_response(response, started, request_id)
-            content = data["choices"][0]["message"]["content"]
-        except (ValueError, KeyError, IndexError, TypeError) as exc:
+            content = data.choices[0].message.content
+        except (ValueError, IndexError) as exc:
             raise ProviderError("LLM provider returned a malformed response") from exc
-        if not isinstance(content, str) or not content.strip():
+        if not content.strip():
             raise ProviderError("LLM provider returned an empty summary")
         return content.strip()
 

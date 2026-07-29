@@ -12,8 +12,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from .coordinator import (
     CaptureJobCoordinator,
-    _create_llm_client,
-    _create_ocr_client,
+    create_llm_client,
+    create_ocr_client,
     new_pending_job,
 )
 from .logging import SafeLogger
@@ -204,7 +204,7 @@ class WorkerServer:
         if request.method == "test_ocr":
             test_ocr = TestOcrPayload.model_validate(payload)
             started = time.perf_counter()
-            client = _create_ocr_client(test_ocr.ocr)
+            client = create_ocr_client(test_ocr.ocr)
             try:
                 document = await client.recognize(test_ocr.png_path)
             finally:
@@ -218,7 +218,7 @@ class WorkerServer:
         if request.method == "test_llm":
             test_llm = TestLlmPayload.model_validate(payload)
             started = time.perf_counter()
-            client = _create_llm_client(test_llm.llm)
+            client = create_llm_client(test_llm.llm)
             try:
                 summary = await client.summarize(
                     "项目测试：今天确认了发布日期，并安排明天检查清单。",

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 
@@ -91,3 +92,253 @@ async def test_official_self_hosted_request_shape_has_no_unverified_fields(
     assert payload["fileType"] == 1
     assert request.headers["Authorization"] == "Bearer secret-token"
     assert document.plain_text == "sample"
+
+
+@pytest.mark.asyncio
+@respx.mock
+@pytest.mark.parametrize(
+    ("client_type", "model", "optional_field", "jsonl", "expected_text"),
+    [
+        (
+            PpOcrV6Client,
+            "PP-OCRv6",
+            "useTextlineOrientation",
+            (
+                '{"result":{"ocrResults":[{"prunedResult":'
+                '{"rec_texts":["hosted text"],"rec_scores":[0.9]}}]}}\n'
+            ),
+            "hosted text",
+        ),
+        (
+            PaddleOcrVl16Client,
+            "PaddleOCR-VL-1.6",
+            "useChartRecognition",
+            (
+                '{"result":{"layoutParsingResults":[{"markdown":'
+                '{"text":"# Title\\n\\nBody","images":{}},"outputImages":{}}]}}\n'
+            ),
+            "# Title\n\nBody",
+        ),
+    ],
+)
+async def test_aistudio_job_submission_polling_and_jsonl_result(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    client_type: type[PpOcrV6Client] | type[PaddleOcrVl16Client],
+    model: str,
+    optional_field: str,
+    jsonl: str,
+    expected_text: str,
+) -> None:
+    async def no_sleep(_seconds: float) -> None:
+        return None
+
+    monkeypatch.setattr("capturenote_worker.ocr.clients.asyncio.sleep", no_sleep)
+    png = tmp_path / "sample.png"
+    png.write_bytes(b"\x89PNG\r\n\x1a\nharmless")
+    submit = respx.post("https://paddleocr.aistudio-app.com/api/v2/ocr/jobs").mock(
+        return_value=httpx.Response(200, json={"data": {"jobId": "sanitized-job"}})
+    )
+    poll = respx.get("https://paddleocr.aistudio-app.com/api/v2/ocr/jobs/sanitized-job").mock(
+        side_effect=[
+            httpx.Response(200, json={"data": {"state": "pending"}}),
+            httpx.Response(
+                200,
+                json={
+                    "data": {
+                        "state": "done",
+                        "resultUrl": {"jsonUrl": "https://result.test/result.jsonl"},
+                    }
+                },
+            ),
+        ]
+    )
+    result_route = respx.get("https://result.test/result.jsonl").mock(
+        return_value=httpx.Response(200, text=jsonl)
+    )
+    client = client_type(
+        base_url="https://paddleocr.aistudio-app.com",
+        endpoint="/api/v2/ocr/jobs",
+        api_key="secret-token",
+        auth_scheme="Bearer",
+    )
+    try:
+        document = await client.recognize(png)
+    finally:
+        await client.aclose()
+
+    request = submit.calls.last.request
+    assert request.headers["Authorization"] == "Bearer secret-token"
+    assert request.headers["Content-Type"].startswith("multipart/form-data;")
+    assert b'name="file"' in request.content
+    assert b'name="model"' in request.content
+    assert model.encode() in request.content
+    assert b'name="optionalPayload"' in request.content
+    assert optional_field.encode() in request.content
+    assert len(poll.calls) == 2
+    assert len(result_route.calls) == 1
+    assert document.plain_text == expected_text
+    assert document.request_id == "sanitized-job"
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_aistudio_failed_job_is_redacted(tmp_path: Path) -> None:
+    png = tmp_path / "sample.png"
+    png.write_bytes(b"\x89PNG\r\n\x1a\nharmless")
+    respx.post("https://paddleocr.aistudio-app.com/api/v2/ocr/jobs").mock(
+        return_value=httpx.Response(200, json={"data": {"jobId": "sanitized-job"}})
+    )
+    respx.get("https://paddleocr.aistudio-app.com/api/v2/ocr/jobs/sanitized-job").mock(
+        return_value=httpx.Response(
+            200,
+            json={"data": {"state": "failed", "errorMsg": "private provider detail"}},
+        )
+    )
+    client = PpOcrV6Client(
+        base_url="https://paddleocr.aistudio-app.com",
+        endpoint="/api/v2/ocr/jobs",
+        api_key="secret-token",
+    )
+    try:
+        with pytest.raises(Exception, match="failed") as error:
+            await client.recognize(png)
+    finally:
+        await client.aclose()
+
+    assert "private provider detail" not in str(error.value)
+    assert "secret-token" not in str(error.value)
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_aistudio_polling_can_be_cancelled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    png = tmp_path / "sample.png"
+    png.write_bytes(b"\x89PNG\r\n\x1a\nharmless")
+    respx.post("https://paddleocr.aistudio-app.com/api/v2/ocr/jobs").mock(
+        return_value=httpx.Response(200, json={"data": {"jobId": "sanitized-job"}})
+    )
+    respx.get("https://paddleocr.aistudio-app.com/api/v2/ocr/jobs/sanitized-job").mock(
+        return_value=httpx.Response(200, json={"data": {"state": "pending"}})
+    )
+    sleeping = asyncio.Event()
+
+    async def block_sleep(_seconds: float) -> None:
+        sleeping.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr("capturenote_worker.ocr.clients.asyncio.sleep", block_sleep)
+    client = PpOcrV6Client(
+        base_url="https://paddleocr.aistudio-app.com",
+        endpoint="/api/v2/ocr/jobs",
+        api_key="secret-token",
+    )
+    task = asyncio.create_task(client.recognize(png))
+    await asyncio.wait_for(sleeping.wait(), timeout=2)
+    task.cancel()
+    try:
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    finally:
+        await client.aclose()
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_aistudio_combines_multiple_jsonl_documents(tmp_path: Path) -> None:
+    png = tmp_path / "sample.png"
+    png.write_bytes(b"\x89PNG\r\n\x1a\nharmless")
+    respx.post("https://paddleocr.aistudio-app.com/api/v2/ocr/jobs").mock(
+        return_value=httpx.Response(200, json={"data": {"jobId": "sanitized-job"}})
+    )
+    respx.get("https://paddleocr.aistudio-app.com/api/v2/ocr/jobs/sanitized-job").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "data": {
+                    "state": "done",
+                    "resultUrl": {"jsonUrl": "https://result.test/result.jsonl"},
+                }
+            },
+        )
+    )
+    respx.get("https://result.test/result.jsonl").mock(
+        return_value=httpx.Response(
+            200,
+            text=(
+                '{"result":{"ocrResults":[{"prunedResult":'
+                '{"rec_texts":["page one"]}}]}}\n'
+                '{"result":{"ocrResults":[{"prunedResult":'
+                '{"rec_texts":["page two"]}}]}}\n'
+            ),
+        )
+    )
+    client = PpOcrV6Client(
+        base_url="https://paddleocr.aistudio-app.com",
+        endpoint="/api/v2/ocr/jobs",
+        api_key="secret-token",
+    )
+    try:
+        document = await client.recognize(png)
+    finally:
+        await client.aclose()
+
+    assert document.plain_text == "page one\n\npage two"
+    assert [block.text for block in document.blocks] == ["page one", "page two"]
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_aistudio_rejects_invalid_result_url(tmp_path: Path) -> None:
+    png = tmp_path / "sample.png"
+    png.write_bytes(b"\x89PNG\r\n\x1a\nharmless")
+    respx.post("https://paddleocr.aistudio-app.com/api/v2/ocr/jobs").mock(
+        return_value=httpx.Response(200, json={"data": {"jobId": "sanitized-job"}})
+    )
+    respx.get("https://paddleocr.aistudio-app.com/api/v2/ocr/jobs/sanitized-job").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "data": {
+                    "state": "done",
+                    "resultUrl": {"jsonUrl": "file:///private/result.jsonl"},
+                }
+            },
+        )
+    )
+    client = PpOcrV6Client(
+        base_url="https://paddleocr.aistudio-app.com",
+        endpoint="/api/v2/ocr/jobs",
+        api_key="secret-token",
+    )
+    try:
+        with pytest.raises(Exception, match="malformed response"):
+            await client.recognize(png)
+    finally:
+        await client.aclose()
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_aistudio_polling_has_bounded_deadline(tmp_path: Path) -> None:
+    png = tmp_path / "sample.png"
+    png.write_bytes(b"\x89PNG\r\n\x1a\nharmless")
+    respx.post("https://paddleocr.aistudio-app.com/api/v2/ocr/jobs").mock(
+        return_value=httpx.Response(200, json={"data": {"jobId": "sanitized-job"}})
+    )
+    respx.get("https://paddleocr.aistudio-app.com/api/v2/ocr/jobs/sanitized-job").mock(
+        return_value=httpx.Response(200, json={"data": {"state": "pending"}})
+    )
+    client = PpOcrV6Client(
+        base_url="https://paddleocr.aistudio-app.com",
+        endpoint="/api/v2/ocr/jobs",
+        api_key="secret-token",
+        timeout_seconds=0,
+    )
+    try:
+        with pytest.raises(Exception, match="timed out"):
+            await client.recognize(png)
+    finally:
+        await client.aclose()

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -75,6 +76,24 @@ class EmptyOcr(FakeOcr):
         return OcrDocument(plain_text="   ", blocks=[], model="PP-OCRv6")
 
 
+def ocr_factory(client: FakeOcr) -> Callable[[OcrRuntimeConfig], FakeOcr]:
+    def create(_config: OcrRuntimeConfig) -> FakeOcr:
+        return client
+
+    return create
+
+
+def llm_factory(client: FakeLlm) -> Callable[[LlmRuntimeConfig], FakeLlm]:
+    def create(_config: LlmRuntimeConfig) -> FakeLlm:
+        return client
+
+    return create
+
+
+def forbidden_ocr_factory(_config: OcrRuntimeConfig) -> FakeOcr:
+    pytest.fail("OCR must not run")
+
+
 def make_request(job_id: str) -> CaptureRequest:
     return CaptureRequest(
         job_id=job_id,
@@ -111,8 +130,8 @@ async def test_happy_path_orders_stages_and_deletes_manifest(
     job_id = create_job(tmp_path, manifests)
     ocr = FakeOcr()
     llm = FakeLlm()
-    monkeypatch.setattr(coordinator_module, "_create_ocr_client", lambda _config: ocr)
-    monkeypatch.setattr(coordinator_module, "_create_llm_client", lambda _config: llm)
+    monkeypatch.setattr(coordinator_module, "create_ocr_client", ocr_factory(ocr))
+    monkeypatch.setattr(coordinator_module, "create_llm_client", llm_factory(llm))
     events: list[str] = []
 
     async def emit(_kind: str, payload: dict[str, object]) -> None:
@@ -136,8 +155,8 @@ async def test_llm_failure_preserves_png_txt_and_retry_skips_ocr(
     job_id = create_job(tmp_path, manifests)
     first_ocr = FakeOcr()
     failing_llm = FakeLlm(fail=True)
-    monkeypatch.setattr(coordinator_module, "_create_ocr_client", lambda _config: first_ocr)
-    monkeypatch.setattr(coordinator_module, "_create_llm_client", lambda _config: failing_llm)
+    monkeypatch.setattr(coordinator_module, "create_ocr_client", ocr_factory(first_ocr))
+    monkeypatch.setattr(coordinator_module, "create_llm_client", llm_factory(failing_llm))
 
     async def emit(_kind: str, _payload: dict[str, object]) -> None:
         return None
@@ -150,8 +169,8 @@ async def test_llm_failure_preserves_png_txt_and_retry_skips_ocr(
 
     retry_ocr = FakeOcr(fail=True)
     successful_llm = FakeLlm()
-    monkeypatch.setattr(coordinator_module, "_create_ocr_client", lambda _config: retry_ocr)
-    monkeypatch.setattr(coordinator_module, "_create_llm_client", lambda _config: successful_llm)
+    monkeypatch.setattr(coordinator_module, "create_ocr_client", ocr_factory(retry_ocr))
+    monkeypatch.setattr(coordinator_module, "create_llm_client", llm_factory(successful_llm))
     await CaptureJobCoordinator(manifests).run(make_request(job_id), emit)
 
     assert retry_ocr.calls == 0
@@ -168,8 +187,8 @@ async def test_existing_marker_prevents_duplicate_append(
     job.note_path.write_text(f"entry\n<!-- capturenote:{job_id} -->\n", encoding="utf-8")
     monkeypatch.setattr(
         coordinator_module,
-        "_create_ocr_client",
-        lambda _config: pytest.fail("OCR must not run"),
+        "create_ocr_client",
+        forbidden_ocr_factory,
     )
 
     async def emit(_kind: str, _payload: dict[str, Any]) -> None:
@@ -189,8 +208,8 @@ async def test_ocr_failure_preserves_image_and_does_not_call_llm(
     job_id = create_job(tmp_path, manifests)
     ocr = FakeOcr(fail=True)
     llm = FakeLlm()
-    monkeypatch.setattr(coordinator_module, "_create_ocr_client", lambda _config: ocr)
-    monkeypatch.setattr(coordinator_module, "_create_llm_client", lambda _config: llm)
+    monkeypatch.setattr(coordinator_module, "create_ocr_client", ocr_factory(ocr))
+    monkeypatch.setattr(coordinator_module, "create_llm_client", llm_factory(llm))
 
     async def emit(_kind: str, _payload: dict[str, object]) -> None:
         return None
@@ -213,8 +232,8 @@ async def test_cancellation_during_ocr_leaves_image_saved_stage(
     job_id = create_job(tmp_path, manifests)
     ocr = BlockingOcr()
     llm = FakeLlm()
-    monkeypatch.setattr(coordinator_module, "_create_ocr_client", lambda _config: ocr)
-    monkeypatch.setattr(coordinator_module, "_create_llm_client", lambda _config: llm)
+    monkeypatch.setattr(coordinator_module, "create_ocr_client", ocr_factory(ocr))
+    monkeypatch.setattr(coordinator_module, "create_llm_client", llm_factory(llm))
 
     async def emit(_kind: str, _payload: dict[str, object]) -> None:
         return None
@@ -239,8 +258,8 @@ async def test_cancellation_during_llm_preserves_text_saved_stage(
     job_id = create_job(tmp_path, manifests)
     ocr = FakeOcr()
     llm = BlockingLlm()
-    monkeypatch.setattr(coordinator_module, "_create_ocr_client", lambda _config: ocr)
-    monkeypatch.setattr(coordinator_module, "_create_llm_client", lambda _config: llm)
+    monkeypatch.setattr(coordinator_module, "create_ocr_client", ocr_factory(ocr))
+    monkeypatch.setattr(coordinator_module, "create_llm_client", llm_factory(llm))
 
     async def emit(_kind: str, _payload: dict[str, object]) -> None:
         return None
@@ -264,8 +283,8 @@ async def test_empty_ocr_is_visible_failure_and_never_calls_llm(
     job_id = create_job(tmp_path, manifests)
     ocr = EmptyOcr()
     llm = FakeLlm()
-    monkeypatch.setattr(coordinator_module, "_create_ocr_client", lambda _config: ocr)
-    monkeypatch.setattr(coordinator_module, "_create_llm_client", lambda _config: llm)
+    monkeypatch.setattr(coordinator_module, "create_ocr_client", ocr_factory(ocr))
+    monkeypatch.setattr(coordinator_module, "create_llm_client", llm_factory(llm))
 
     async def emit(_kind: str, _payload: dict[str, object]) -> None:
         return None
@@ -290,8 +309,8 @@ async def test_retry_from_ocr_completed_uses_durable_text_and_reruns_llm(
     manifests.transition(job, JobStage.OCR_COMPLETED)
     ocr = FakeOcr(fail=True)
     llm = FakeLlm()
-    monkeypatch.setattr(coordinator_module, "_create_ocr_client", lambda _config: ocr)
-    monkeypatch.setattr(coordinator_module, "_create_llm_client", lambda _config: llm)
+    monkeypatch.setattr(coordinator_module, "create_ocr_client", ocr_factory(ocr))
+    monkeypatch.setattr(coordinator_module, "create_llm_client", llm_factory(llm))
 
     async def emit(_kind: str, _payload: dict[str, object]) -> None:
         return None
@@ -314,8 +333,8 @@ async def test_llm_completed_is_not_durable_until_append_finishes(
     manifests.transition(job, JobStage.LLM_COMPLETED)
     ocr = FakeOcr(fail=True)
     llm = FakeLlm()
-    monkeypatch.setattr(coordinator_module, "_create_ocr_client", lambda _config: ocr)
-    monkeypatch.setattr(coordinator_module, "_create_llm_client", lambda _config: llm)
+    monkeypatch.setattr(coordinator_module, "create_ocr_client", ocr_factory(ocr))
+    monkeypatch.setattr(coordinator_module, "create_llm_client", llm_factory(llm))
 
     async def emit(_kind: str, _payload: dict[str, object]) -> None:
         return None
@@ -335,7 +354,7 @@ async def test_second_concurrent_job_is_rejected(
     first_id = create_job(tmp_path / "first", first_manifests)
     second_id = create_job(tmp_path / "second", second_manifests)
     blocking_ocr = BlockingOcr()
-    monkeypatch.setattr(coordinator_module, "_create_ocr_client", lambda _config: blocking_ocr)
+    monkeypatch.setattr(coordinator_module, "create_ocr_client", ocr_factory(blocking_ocr))
 
     async def emit(_kind: str, _payload: dict[str, object]) -> None:
         return None

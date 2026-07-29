@@ -13,6 +13,10 @@ def test_defaults_and_atomic_round_trip(tmp_path: Path) -> None:
     store = SettingsStore(tmp_path / "CaptureNote" / "settings.json")
     settings = AppSettings(notes_root=(tmp_path / "笔记").resolve())
 
+    assert settings.ocr_base_url == "https://paddleocr.aistudio-app.com"
+    assert settings.pp_ocr_v6_endpoint == "/api/v2/ocr/jobs"
+    assert settings.paddle_ocr_vl16_endpoint == "/api/v2/ocr/jobs"
+
     store.save(settings)
 
     assert store.load() == settings

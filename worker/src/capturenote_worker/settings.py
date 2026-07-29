@@ -29,9 +29,9 @@ class AppSettings(BaseModel):
     notes_root: Path | None = None
     hotkey: str = "Ctrl+Alt+S"
     ocr_mode: OcrMode = OcrMode.PP_OCR_V6
-    ocr_base_url: str = "http://127.0.0.1:8080"
-    pp_ocr_v6_endpoint: str = "/ocr"
-    paddle_ocr_vl16_endpoint: str = "/layout-parsing"
+    ocr_base_url: str = "https://paddleocr.aistudio-app.com"
+    pp_ocr_v6_endpoint: str = "/api/v2/ocr/jobs"
+    paddle_ocr_vl16_endpoint: str = "/api/v2/ocr/jobs"
     ocr_auth_scheme: Literal["Bearer", "token", "X-API-Key", "None"] = "Bearer"
     llm_provider: Literal["DeepSeek", "Custom"] = "DeepSeek"
     llm_base_url: str = "https://api.deepseek.com"

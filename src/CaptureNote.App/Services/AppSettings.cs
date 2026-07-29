@@ -17,13 +17,13 @@ public sealed record AppSettings
     public string OcrMode { get; init; } = "PpOcrV6";
 
     [JsonPropertyName("ocr_base_url")]
-    public string OcrBaseUrl { get; init; } = "http://127.0.0.1:8080";
+    public string OcrBaseUrl { get; init; } = "https://paddleocr.aistudio-app.com";
 
     [JsonPropertyName("pp_ocr_v6_endpoint")]
-    public string PpOcrV6Endpoint { get; init; } = "/ocr";
+    public string PpOcrV6Endpoint { get; init; } = "/api/v2/ocr/jobs";
 
     [JsonPropertyName("paddle_ocr_vl16_endpoint")]
-    public string PaddleOcrVl16Endpoint { get; init; } = "/layout-parsing";
+    public string PaddleOcrVl16Endpoint { get; init; } = "/api/v2/ocr/jobs";
 
     [JsonPropertyName("ocr_auth_scheme")]
     public string OcrAuthScheme { get; init; } = "Bearer";
@@ -67,4 +67,3 @@ public sealed record AppSettings
         - OCR text: [open text]({{text_file}})
         """;
 }
-
