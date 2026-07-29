@@ -2,14 +2,24 @@ from __future__ import annotations
 
 import asyncio
 import os
+import uuid
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
 
 from .http import ProviderError
 from .llm import OpenAiCompatibleClient
-from .models import CaptureRequest, CaptureResult, JobStage, OcrDocument, OcrMode, PendingJob
+from .logging import SafeLogger
+from .models import (
+    CaptureRequest,
+    CaptureResult,
+    JobStage,
+    LlmRuntimeConfig,
+    OcrDocument,
+    OcrMode,
+    OcrRuntimeConfig,
+    PendingJob,
+)
 from .notes import NoteTemplateRenderer, NoteWriter
 from .ocr import PaddleOcrVl16Client, PpOcrV6Client
 from .reliability import ManifestStore
@@ -124,7 +134,7 @@ class CaptureJobCoordinator:
 async def _atomic_text_write(path: Path, value: str) -> None:
     def write() -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = path.with_suffix(f".tmp-{os.getpid()}")
+        temporary = path.with_suffix(f".tmp-{os.getpid()}-{uuid.uuid4().hex}")
         with temporary.open("x", encoding="utf-8", newline="\n") as stream:
             stream.write(value.rstrip() + "\n")
             stream.flush()
@@ -134,25 +144,27 @@ async def _atomic_text_write(path: Path, value: str) -> None:
     await asyncio.to_thread(write)
 
 
-def _create_ocr_client(config: dict[str, object]) -> PpOcrV6Client | PaddleOcrVl16Client:
-    common: dict[str, Any] = {
-        "base_url": str(config["base_url"]),
-        "endpoint": str(config["endpoint"]),
-        "api_key": str(config.get("api_key", "")),
-        "auth_scheme": str(config.get("auth_scheme", "Bearer")),
-        "timeout_seconds": _as_float(config.get("timeout_seconds", 60)),
+def _create_ocr_client(config: OcrRuntimeConfig) -> PpOcrV6Client | PaddleOcrVl16Client:
+    common = {
+        "base_url": str(config.base_url),
+        "endpoint": config.endpoint,
+        "api_key": config.api_key,
+        "auth_scheme": config.auth_scheme,
+        "timeout_seconds": config.timeout_seconds,
+        "logger": SafeLogger(),
     }
-    if config.get("mode") == OcrMode.PADDLE_OCR_VL_16.value:
+    if config.mode == OcrMode.PADDLE_OCR_VL_16:
         return PaddleOcrVl16Client(**common)
     return PpOcrV6Client(**common)
 
 
-def _create_llm_client(config: dict[str, object]) -> OpenAiCompatibleClient:
+def _create_llm_client(config: LlmRuntimeConfig) -> OpenAiCompatibleClient:
     return OpenAiCompatibleClient(
-        base_url=str(config["base_url"]),
-        api_key=str(config.get("api_key", "")),
-        model=str(config["model"]),
-        timeout_seconds=_as_float(config.get("timeout_seconds", 60)),
+        base_url=str(config.base_url),
+        api_key=config.api_key,
+        model=config.model,
+        timeout_seconds=config.timeout_seconds,
+        logger=SafeLogger(),
     )
 
 
@@ -186,9 +198,3 @@ def _safe_error(exc: Exception) -> str:
     if isinstance(exc, ProviderError):
         return str(exc)[:500]
     return type(exc).__name__
-
-
-def _as_float(value: object) -> float:
-    if not isinstance(value, (int, float, str)):
-        raise ValueError("timeout must be numeric")
-    return float(value)

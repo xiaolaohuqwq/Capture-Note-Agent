@@ -1,4 +1,5 @@
 using Windows.Security.Credentials;
+using CaptureNote.Host.Settings;
 
 namespace CaptureNote_App.Platform.Secrets;
 
@@ -49,4 +50,3 @@ public sealed class CredentialLockerSecretStore : ISecretStore
         }
     }
 }
-

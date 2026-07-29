@@ -17,7 +17,7 @@ from .coordinator import (
     new_pending_job,
 )
 from .logging import SafeLogger
-from .models import CaptureRequest
+from .models import CaptureRequest, LlmRuntimeConfig, OcrRuntimeConfig
 from .notes import ArtifactPathPolicy, NoteTemplateRenderer
 from .reliability import ManifestStore
 from .settings import AppSettings, SettingsStore
@@ -33,6 +33,51 @@ class Request(BaseModel):
     request_id: str = Field(min_length=1, max_length=128)
     method: str = Field(min_length=1, max_length=64)
     payload: dict[str, Any]
+
+
+class EmptyPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class CancelPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    request_id: str = Field(min_length=1, max_length=128)
+
+
+class PreviewTemplatePayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    template: str
+
+
+class TestOcrPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    png_path: Path
+    ocr: OcrRuntimeConfig
+
+
+class TestLlmPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    prompt: str
+    llm: LlmRuntimeConfig
+
+
+class PrepareCapturePayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    notes_root: Path
+    captured_at: datetime
+    ocr_model: str = Field(min_length=1, max_length=256)
+    llm_model: str = Field(min_length=1, max_length=256)
+
+
+class DiscardJobPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    job_id: str = Field(min_length=6, max_length=64)
 
 
 class WorkerServer:
@@ -72,8 +117,17 @@ class WorkerServer:
                 )
                 continue
             if request.method == "cancel":
-                target = request.payload.get("request_id")
-                task = self._tasks.get(str(target))
+                try:
+                    cancel = CancelPayload.model_validate(request.payload)
+                except ValidationError:
+                    await self.emit(
+                        request.request_id,
+                        "error",
+                        code="validation_error",
+                        message="cancel payload validation failed",
+                    )
+                    continue
+                task = self._tasks.get(cancel.request_id)
                 if task is not None:
                     task.cancel()
                 await self.emit(
@@ -112,16 +166,19 @@ class WorkerServer:
     async def _handle(self, request: Request) -> dict[str, object]:
         payload = request.payload
         if request.method == "ping":
+            EmptyPayload.model_validate(payload)
             return {"message": "pong"}
         if request.method == "get_settings":
+            EmptyPayload.model_validate(payload)
             return self._settings.load().model_dump(mode="json")
         if request.method == "save_settings":
             settings = AppSettings.model_validate(payload)
             self._settings.save(settings)
             return {"saved": True}
         if request.method == "preview_template":
+            preview = PreviewTemplatePayload.model_validate(payload)
             rendered = NoteTemplateRenderer.render(
-                str(payload["template"]),
+                preview.template,
                 {
                     "summary": "示例摘要",
                     "screenshot_file": "images/sample.png",
@@ -132,10 +189,11 @@ class WorkerServer:
             )
             return {"preview": rendered}
         if request.method == "test_ocr":
+            test_ocr = TestOcrPayload.model_validate(payload)
             started = time.perf_counter()
-            client = _create_ocr_client(dict(payload["ocr"]))
+            client = _create_ocr_client(test_ocr.ocr)
             try:
-                document = await client.recognize(Path(str(payload["png_path"])))
+                document = await client.recognize(test_ocr.png_path)
             finally:
                 await client.aclose()
             return {
@@ -145,12 +203,13 @@ class WorkerServer:
                 "provider_request_id": document.request_id,
             }
         if request.method == "test_llm":
+            test_llm = TestLlmPayload.model_validate(payload)
             started = time.perf_counter()
-            client = _create_llm_client(dict(payload["llm"]))
+            client = _create_llm_client(test_llm.llm)
             try:
                 summary = await client.summarize(
                     "项目测试：今天确认了发布日期，并安排明天检查清单。",
-                    str(payload["prompt"]),
+                    test_llm.prompt,
                 )
             finally:
                 await client.aclose()
@@ -159,13 +218,13 @@ class WorkerServer:
                 "character_count": len(summary),
             }
         if request.method == "prepare_capture":
-            captured_at = datetime.fromisoformat(str(payload["captured_at"]))
-            prepared = ArtifactPathPolicy().prepare(Path(str(payload["notes_root"])), captured_at)
+            prepare = PrepareCapturePayload.model_validate(payload)
+            prepared = ArtifactPathPolicy().prepare(prepare.notes_root, prepare.captured_at)
             job = new_pending_job(
                 job_id=prepared.job_id,
                 captured_at=prepared.captured_at,
-                ocr_model=str(payload["ocr_model"]),
-                llm_model=str(payload["llm_model"]),
+                ocr_model=prepare.ocr_model,
+                llm_model=prepare.llm_model,
                 screenshot_path=prepared.screenshot_path,
                 text_path=prepared.text_path,
                 note_path=prepared.note_path,
@@ -173,9 +232,11 @@ class WorkerServer:
             self._manifests.save(job)
             return prepared.model_dump(mode="json")
         if request.method == "list_pending_jobs":
+            EmptyPayload.model_validate(payload)
             return {"jobs": [job.model_dump(mode="json") for job in self._manifests.list()]}
         if request.method == "discard_job":
-            self._manifests.discard(str(payload["job_id"]))
+            discard = DiscardJobPayload.model_validate(payload)
+            self._manifests.discard(discard.job_id)
             return {"discarded": True}
         if request.method == "run_capture":
             capture = CaptureRequest.model_validate(payload)

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -19,7 +20,7 @@ class ManifestStore:
     def save(self, job: PendingJob) -> None:
         self.root.mkdir(parents=True, exist_ok=True)
         target = self.path_for(job.job_id)
-        temporary = target.with_suffix(f".tmp-{os.getpid()}")
+        temporary = target.with_suffix(f".tmp-{os.getpid()}-{uuid.uuid4().hex}")
         with temporary.open("x", encoding="utf-8", newline="\n") as stream:
             json.dump(job.model_dump(mode="json"), stream, ensure_ascii=False, indent=2)
             stream.write("\n")

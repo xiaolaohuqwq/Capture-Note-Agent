@@ -29,6 +29,7 @@
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
 
                         <Grid ColumnSpacing="16">
@@ -136,6 +137,13 @@
                             </Button>
                             <Button x:Name="DiscardButton" Click="DiscardButton_Click" IsEnabled="False" Content="Discard pending job" />
                         </StackPanel>
+                        <StackPanel x:Name="PendingJobsPanel" Grid.Row="4" Margin="0,18,0,0" Spacing="8" Visibility="Collapsed">
+                            <TextBlock FontWeight="SemiBold" Text="Incomplete captures" />
+                            <ComboBox
+                                x:Name="PendingJobsBox"
+                                HorizontalAlignment="Stretch"
+                                SelectionChanged="PendingJobsBox_SelectionChanged" />
+                        </StackPanel>
                     </Grid>
                 </ScrollViewer>
             </TabViewItem>
@@ -184,6 +192,7 @@
                                 <ComboBoxItem Content="No authentication" Tag="None" />
                             </ComboBox>
                             <PasswordBox x:Name="OcrKeyBox" Header="API key" PasswordRevealMode="Peek" />
+                            <TextBlock x:Name="OcrKeyStatusText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Not configured" />
                             <Button Click="TestOcr_Click" Content="Test OCR" HorizontalAlignment="Left" />
                         </StackPanel>
 
@@ -197,6 +206,7 @@
                             <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Include /v1 in Base URL when the provider requires it." TextWrapping="Wrap" />
                             <TextBox x:Name="LlmModelBox" Header="Model ID" />
                             <PasswordBox x:Name="LlmKeyBox" Header="API key" PasswordRevealMode="Peek" />
+                            <TextBlock x:Name="LlmKeyStatusText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Not configured" />
                             <NumberBox x:Name="TimeoutBox" Header="Request timeout (seconds)" Minimum="5" Maximum="300" SpinButtonPlacementMode="Compact" />
                             <NumberBox x:Name="MaxCharactersBox" Header="Maximum OCR characters sent to LLM" Minimum="100" Maximum="2000000" SpinButtonPlacementMode="Compact" />
                             <Button Click="TestLlm_Click" Content="Test LLM" HorizontalAlignment="Left" />

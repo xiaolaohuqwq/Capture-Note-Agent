@@ -10,6 +10,7 @@ public sealed partial class GlobalHotkeyService : IGlobalHotkeyService
     private readonly SubclassProcedure _procedure;
     private int _registeredId;
     private int _nextId = 10_000;
+    private string? _registeredGesture;
 
     public GlobalHotkeyService(nint windowHandle)
     {
@@ -30,6 +31,12 @@ public sealed partial class GlobalHotkeyService : IGlobalHotkeyService
             return new(false, error);
         }
 
+        var normalizedGesture = $"{modifiers}:{virtualKey}";
+        if (string.Equals(_registeredGesture, normalizedGesture, StringComparison.Ordinal))
+        {
+            return new(true);
+        }
+
         var candidate = Interlocked.Increment(ref _nextId);
         if (!RegisterHotKey(_windowHandle, candidate, modifiers, virtualKey))
         {
@@ -37,6 +44,7 @@ public sealed partial class GlobalHotkeyService : IGlobalHotkeyService
         }
 
         var previous = Interlocked.Exchange(ref _registeredId, candidate);
+        _registeredGesture = normalizedGesture;
         if (previous != 0)
         {
             UnregisterHotKey(_windowHandle, previous);
@@ -48,6 +56,7 @@ public sealed partial class GlobalHotkeyService : IGlobalHotkeyService
     public void Unregister()
     {
         var current = Interlocked.Exchange(ref _registeredId, 0);
+        _registeredGesture = null;
         if (current != 0)
         {
             UnregisterHotKey(_windowHandle, current);
@@ -167,4 +176,3 @@ public sealed partial class GlobalHotkeyService : IGlobalHotkeyService
     [LibraryImport("comctl32.dll")]
     private static partial nint DefSubclassProc(nint window, uint message, nuint wParam, nint lParam);
 }
-

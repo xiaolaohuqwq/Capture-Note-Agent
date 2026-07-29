@@ -25,6 +25,9 @@ class NoteTemplateValidator:
         unknown = sorted(set(_VARIABLE.findall(template)) - SUPPORTED_VARIABLES)
         if unknown:
             raise ValueError(f"unknown template variables: {', '.join(unknown)}")
+        without_valid_tags = _VARIABLE.sub("", template)
+        if "{{" in without_valid_tags or "}}" in without_valid_tags:
+            raise ValueError("note template contains a malformed variable")
 
 
 class NoteTemplateRenderer:

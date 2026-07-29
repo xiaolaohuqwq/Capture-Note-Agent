@@ -1,7 +1,7 @@
 using CaptureNote.Host.Worker;
+using CaptureNote.Host.Settings;
 using CaptureNote_App.Platform.Hotkeys;
 using CaptureNote_App.Platform.ScreenCapture;
-using CaptureNote_App.Platform.Secrets;
 
 namespace CaptureNote_App.Services;
 
@@ -13,4 +13,3 @@ public sealed record AppServices(
     nint WindowHandle,
     Action HideWindow,
     Action ShowWindow);
-

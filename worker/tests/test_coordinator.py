@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -8,7 +9,14 @@ import pytest
 
 import capturenote_worker.coordinator as coordinator_module
 from capturenote_worker.coordinator import CaptureJobCoordinator, new_pending_job
-from capturenote_worker.models import CaptureRequest, JobStage, OcrBlock, OcrDocument
+from capturenote_worker.models import (
+    CaptureRequest,
+    JobStage,
+    LlmRuntimeConfig,
+    OcrBlock,
+    OcrDocument,
+    OcrRuntimeConfig,
+)
 from capturenote_worker.notes import DEFAULT_TEMPLATE
 from capturenote_worker.reliability import ManifestStore
 
@@ -47,11 +55,25 @@ class FakeLlm:
         return None
 
 
+class BlockingOcr(FakeOcr):
+    async def recognize(self, png_path: Path) -> OcrDocument:
+        self.calls += 1
+        await asyncio.Event().wait()
+        raise AssertionError("unreachable")
+
+
+class BlockingLlm(FakeLlm):
+    async def summarize(self, ocr_text: str, prompt: str) -> str:
+        self.calls += 1
+        await asyncio.Event().wait()
+        raise AssertionError("unreachable")
+
+
 def make_request(job_id: str) -> CaptureRequest:
     return CaptureRequest(
         job_id=job_id,
-        ocr={"base_url": "https://ocr.test", "endpoint": "/ocr"},
-        llm={"base_url": "https://llm.test", "model": "model"},
+        ocr=OcrRuntimeConfig.model_validate({"base_url": "https://ocr.test", "endpoint": "/ocr"}),
+        llm=LlmRuntimeConfig.model_validate({"base_url": "https://llm.test", "model": "model"}),
         prompt="prompt",
         note_template=DEFAULT_TEMPLATE,
     )
@@ -175,3 +197,54 @@ async def test_ocr_failure_preserves_image_and_does_not_call_llm(
     assert job.screenshot_path.exists()
     assert not job.text_path.exists()
     assert llm.calls == 0
+
+
+@pytest.mark.asyncio
+async def test_cancellation_during_ocr_leaves_image_saved_stage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manifests = ManifestStore(tmp_path / "jobs")
+    job_id = create_job(tmp_path, manifests)
+    ocr = BlockingOcr()
+    llm = FakeLlm()
+    monkeypatch.setattr(coordinator_module, "_create_ocr_client", lambda _config: ocr)
+    monkeypatch.setattr(coordinator_module, "_create_llm_client", lambda _config: llm)
+
+    async def emit(_kind: str, _payload: dict[str, object]) -> None:
+        return None
+
+    task = asyncio.create_task(CaptureJobCoordinator(manifests).run(make_request(job_id), emit))
+    while ocr.calls == 0:
+        await asyncio.sleep(0)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    assert manifests.load(job_id).stage == JobStage.IMAGE_SAVED
+    assert manifests.load(job_id).screenshot_path.exists()
+    assert llm.calls == 0
+
+
+@pytest.mark.asyncio
+async def test_cancellation_during_llm_preserves_text_saved_stage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manifests = ManifestStore(tmp_path / "jobs")
+    job_id = create_job(tmp_path, manifests)
+    ocr = FakeOcr()
+    llm = BlockingLlm()
+    monkeypatch.setattr(coordinator_module, "_create_ocr_client", lambda _config: ocr)
+    monkeypatch.setattr(coordinator_module, "_create_llm_client", lambda _config: llm)
+
+    async def emit(_kind: str, _payload: dict[str, object]) -> None:
+        return None
+
+    task = asyncio.create_task(CaptureJobCoordinator(manifests).run(make_request(job_id), emit))
+    while llm.calls == 0:
+        await asyncio.sleep(0)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    assert manifests.load(job_id).stage == JobStage.TEXT_SAVED
+    assert manifests.load(job_id).text_path.exists()

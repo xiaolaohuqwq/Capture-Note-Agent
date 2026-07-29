@@ -338,9 +338,22 @@ public sealed class JsonlWorkerClient(WorkerClientOptions options) : IWorkerClie
         }
     }
 
-    private Process EnsureStarted() => _process is { HasExited: false } process
-        ? process
-        : throw new InvalidOperationException("Worker client has not been started.");
+    private Process EnsureStarted()
+    {
+        if (_process is null)
+        {
+            throw new InvalidOperationException("Worker client has not been started.");
+        }
+
+        if (_process.HasExited)
+        {
+            throw new WorkerOperationException(
+                "worker_exit",
+                "CaptureNote worker exited unexpectedly.");
+        }
+
+        return _process;
+    }
 
     private void OnWorkerExited(object? sender, EventArgs args) =>
         FailAll(new WorkerOperationException("worker_exit", "CaptureNote worker exited unexpectedly."));

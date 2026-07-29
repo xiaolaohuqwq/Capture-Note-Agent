@@ -3,10 +3,27 @@
   "$id": "https://capturenote.local/protocol/v1/event.schema.json",
   "type": "object",
   "required": ["version", "request_id", "type"],
-  "additionalProperties": true,
+  "additionalProperties": false,
   "properties": {
     "version": { "const": 1 },
-    "request_id": { "type": "string", "minLength": 1, "maxLength": 128 },
-    "type": { "enum": ["ready", "progress", "result", "error", "cancelled"] }
-  }
+    "request_id": { "type": "string", "maxLength": 128 },
+    "type": { "enum": ["ready", "progress", "result", "error", "cancelled"] },
+    "payload": { "type": "object" },
+    "code": { "type": "string" },
+    "message": { "type": "string" }
+  },
+  "oneOf": [
+    {
+      "properties": { "type": { "enum": ["ready", "progress", "result"] } },
+      "required": ["payload"]
+    },
+    {
+      "properties": { "type": { "const": "error" } },
+      "required": ["code", "message"]
+    },
+    {
+      "properties": { "type": { "const": "cancelled" } },
+      "required": ["message"]
+    }
+  ]
 }

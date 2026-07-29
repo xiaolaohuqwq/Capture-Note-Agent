@@ -26,6 +26,10 @@ def test_invalid_url_template_and_schema_rejected(tmp_path: Path) -> None:
         AppSettings(llm_base_url="api.example.test")
     with pytest.raises(ValidationError):
         AppSettings(note_template="{{unknown}}")
+    with pytest.raises(ValidationError):
+        AppSettings(hotkey="Ctrl")
+    with pytest.raises(ValidationError):
+        AppSettings(hotkey="Ctrl+Ctrl+S")
 
     path = tmp_path / "settings.json"
     path.write_text(json.dumps({"schema_version": 99}), encoding="utf-8")

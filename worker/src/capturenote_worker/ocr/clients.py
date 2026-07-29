@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
@@ -8,6 +9,7 @@ from typing import Any
 import httpx
 
 from capturenote_worker.http import ProviderError, raise_redacted, request_with_retry
+from capturenote_worker.logging import SafeLogger
 from capturenote_worker.models import OcrDocument
 
 from .normalize import normalize_pp_ocr_v6, normalize_vl16
@@ -39,6 +41,7 @@ class _PaddleClient:
         model: str,
         normalize: Callable[[Mapping[str, Any], str], OcrDocument],
         extra_payload: Mapping[str, object] | None = None,
+        logger: SafeLogger | None = None,
     ) -> None:
         self.url = base_url.rstrip("/") + endpoint
         self.headers = _auth_headers(auth_scheme, api_key)
@@ -47,6 +50,7 @@ class _PaddleClient:
         self.model = model
         self._normalize = normalize
         self._extra_payload = dict(extra_payload or {})
+        self._logger = logger
 
     async def recognize(self, png_path: Path) -> OcrDocument:
         png = await _read_png(png_path)
@@ -59,19 +63,42 @@ class _PaddleClient:
         async def send() -> httpx.Response:
             return await self._client.post(self.url, headers=self.headers, json=payload)
 
+        started = time.perf_counter()
         response = await request_with_retry(send)
+        if not response.is_success:
+            self._log_response(response, started, response.headers.get("x-request-id", ""))
         raise_redacted(response, "OCR provider")
         try:
             data = response.json()
         except ValueError as exc:
+            self._log_response(response, started, response.headers.get("x-request-id", ""))
             raise ProviderError("OCR provider returned malformed JSON") from exc
         if not isinstance(data, Mapping):
+            self._log_response(response, started, response.headers.get("x-request-id", ""))
             raise ProviderError("OCR provider returned a malformed response")
-        return self._normalize(data, self.model)
+        try:
+            document = self._normalize(data, self.model)
+        except ProviderError:
+            self._log_response(response, started, response.headers.get("x-request-id", ""))
+            raise
+        self._log_response(response, started, document.request_id or "")
+        return document
 
     async def aclose(self) -> None:
         if self._owns_client:
             await self._client.aclose()
+
+    def _log_response(self, response: httpx.Response, started: float, request_id: str) -> None:
+        if self._logger is None:
+            return
+        self._logger.write(
+            "ocr_http",
+            request_id=request_id,
+            stage="OCR",
+            status=response.status_code,
+            duration_ms=round((time.perf_counter() - started) * 1000),
+            retry_count=int(response.extensions.get("capturenote_retry_count", 0)),
+        )
 
 
 async def _read_png(path: Path) -> bytes:
@@ -93,6 +120,7 @@ class PpOcrV6Client(_PaddleClient):
         auth_scheme: str = "Bearer",
         timeout_seconds: float = 60,
         client: httpx.AsyncClient | None = None,
+        logger: SafeLogger | None = None,
     ) -> None:
         super().__init__(
             base_url=base_url,
@@ -101,6 +129,7 @@ class PpOcrV6Client(_PaddleClient):
             auth_scheme=auth_scheme,
             timeout_seconds=timeout_seconds,
             client=client,
+            logger=logger,
             model="PP-OCRv6",
             normalize=normalize_pp_ocr_v6,
         )
@@ -116,6 +145,7 @@ class PaddleOcrVl16Client(_PaddleClient):
         auth_scheme: str = "Bearer",
         timeout_seconds: float = 60,
         client: httpx.AsyncClient | None = None,
+        logger: SafeLogger | None = None,
     ) -> None:
         super().__init__(
             base_url=base_url,
@@ -124,7 +154,7 @@ class PaddleOcrVl16Client(_PaddleClient):
             auth_scheme=auth_scheme,
             timeout_seconds=timeout_seconds,
             client=client,
+            logger=logger,
             model="PaddleOCR-VL-1.6",
             normalize=normalize_vl16,
-            extra_payload={"visualize": False, "returnMarkdownImages": False},
         )

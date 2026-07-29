@@ -40,7 +40,21 @@ public sealed class WindowsScreenCaptureService : IScreenCaptureService
                 using var source = await reference.OpenReadAsync();
                 var decoder = await BitmapDecoder.CreateAsync(source);
                 using var output = new InMemoryRandomAccessStream();
-                var encoder = await BitmapEncoder.CreateForTranscodingAsync(output, decoder);
+                var pixels = await decoder.GetPixelDataAsync(
+                    BitmapPixelFormat.Bgra8,
+                    BitmapAlphaMode.Premultiplied,
+                    new BitmapTransform(),
+                    ExifOrientationMode.RespectExifOrientation,
+                    ColorManagementMode.ColorManageToSRgb);
+                var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, output);
+                encoder.SetPixelData(
+                    BitmapPixelFormat.Bgra8,
+                    BitmapAlphaMode.Premultiplied,
+                    decoder.OrientedPixelWidth,
+                    decoder.OrientedPixelHeight,
+                    decoder.DpiX,
+                    decoder.DpiY,
+                    pixels.DetachPixelData());
                 await encoder.FlushAsync();
                 var bytes = new byte[output.Size];
                 output.Seek(0);

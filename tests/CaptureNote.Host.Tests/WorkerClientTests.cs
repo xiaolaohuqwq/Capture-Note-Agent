@@ -55,6 +55,31 @@ public sealed class WorkerClientTests
         Assert.DoesNotContain("must-not-appear", exception.Message, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task UnexpectedWorkerExitHasStructuredErrorCode()
+    {
+        var repositoryRoot = FindRepositoryRoot();
+        var script = Path.Combine(
+            repositoryRoot,
+            "tests",
+            "CaptureNote.Host.Tests",
+            "Fixtures",
+            "exit-after-ping.ps1");
+        await using var client = new JsonlWorkerClient(
+            new WorkerClientOptions(
+                "powershell",
+                ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script],
+                repositoryRoot,
+                TimeSpan.FromSeconds(5)));
+        await client.StartAsync(CancellationToken.None);
+        await Task.Delay(500, CancellationToken.None);
+
+        var exception = await Assert.ThrowsAsync<WorkerOperationException>(
+            () => client.PingAsync(CancellationToken.None));
+
+        Assert.Equal("worker_exit", exception.Code);
+    }
+
     private static string FindRepositoryRoot()
     {
         var current = new DirectoryInfo(AppContext.BaseDirectory);

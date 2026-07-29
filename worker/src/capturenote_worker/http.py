@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 
 import httpx
 
-TRANSIENT_STATUSES = {408, 409, 429, 500, 501, 502, 503, 504}
+TRANSIENT_STATUSES = {408, 409, 429}
 
 
 class ProviderError(RuntimeError):
@@ -37,14 +37,19 @@ async def request_with_retry(
     for attempt in range(max_retries + 1):
         try:
             response = await operation()
-        except (httpx.ConnectError, httpx.ReadTimeout, httpx.WriteTimeout) as exc:
+        except (httpx.NetworkError, httpx.TimeoutException) as exc:
             if attempt >= max_retries:
                 raise ProviderError("provider connection failed after retries") from exc
             await asyncio.sleep((2**attempt) * 0.25 + random.uniform(0, 0.1))
             continue
-        if response.status_code not in TRANSIENT_STATUSES:
+        if (
+            response.status_code not in TRANSIENT_STATUSES
+            and not 500 <= response.status_code <= 599
+        ):
+            response.extensions["capturenote_retry_count"] = attempt
             return response
         if attempt >= max_retries:
+            response.extensions["capturenote_retry_count"] = attempt
             return response
         delay = retry_after_seconds(response)
         await asyncio.sleep(

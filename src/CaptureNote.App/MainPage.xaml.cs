@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using CaptureNote.Host.Protocol;
+using CaptureNote.Host.Settings;
 using CaptureNote_App.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -16,6 +17,7 @@ public sealed partial class MainPage : Page
     private int _processing;
     private string? _failedJobId;
     private CancellationTokenSource? _captureCancellation;
+    private readonly Dictionary<string, PendingJobSummary> _pendingJobs = new(StringComparer.Ordinal);
 
     public MainPage()
     {
@@ -31,6 +33,7 @@ public sealed partial class MainPage : Page
             await services.Worker.StartAsync();
             _settings = await services.Worker.RequestAsync<AppSettings>("get_settings", new { });
             PopulateSettings(_settings);
+            await RefreshSecretStatusAsync();
             RegisterHotkey(_settings.Hotkey);
             await RefreshPendingJobsAsync();
             StatusText.Text = _settings.NotesRoot is null
@@ -113,7 +116,12 @@ public sealed partial class MainPage : Page
             StatusText.Text = "Processing...";
             var ocrKey = await _services.Secrets.GetAsync("ocr-api-key") ?? string.Empty;
             var llmKey = await _services.Secrets.GetAsync("llm-api-key") ?? string.Empty;
-            var endpoint = _settings.OcrMode == "PaddleOcrVl16"
+            _pendingJobs.TryGetValue(jobId, out var pendingJob);
+            var jobOcrMode = pendingJob?.OcrModel == "PaddleOCR-VL-1.6"
+                ? "PaddleOcrVl16"
+                : pendingJob is null ? _settings.OcrMode : "PpOcrV6";
+            var jobLlmModel = pendingJob?.LlmModel ?? _settings.LlmModel;
+            var endpoint = jobOcrMode == "PaddleOcrVl16"
                 ? _settings.PaddleOcrVl16Endpoint
                 : _settings.PpOcrV6Endpoint;
             var payload = new Dictionary<string, object>
@@ -121,7 +129,7 @@ public sealed partial class MainPage : Page
                 ["job_id"] = jobId,
                 ["ocr"] = new Dictionary<string, object>
                 {
-                    ["mode"] = _settings.OcrMode,
+                    ["mode"] = jobOcrMode,
                     ["base_url"] = _settings.OcrBaseUrl,
                     ["endpoint"] = endpoint,
                     ["api_key"] = ocrKey,
@@ -131,7 +139,7 @@ public sealed partial class MainPage : Page
                 ["llm"] = new Dictionary<string, object>
                 {
                     ["base_url"] = _settings.LlmBaseUrl,
-                    ["model"] = _settings.LlmModel,
+                    ["model"] = jobLlmModel,
                     ["api_key"] = llmKey,
                     ["timeout_seconds"] = _settings.RequestTimeoutSeconds,
                 },
@@ -158,6 +166,7 @@ public sealed partial class MainPage : Page
             _failedJobId = null;
             StatusText.Text = "Saved";
             ShowMessage("Capture appended to today's note.", InfoBarSeverity.Success);
+            await RefreshPendingJobsAsync(showNotification: false);
         }
         catch (OperationCanceledException)
         {
@@ -170,6 +179,7 @@ public sealed partial class MainPage : Page
             RetryButton.IsEnabled = _failedJobId is not null;
             DiscardButton.IsEnabled = _failedJobId is not null;
             ShowMessage("Capture cancelled.", InfoBarSeverity.Informational);
+            await RefreshPendingJobsAsync(showNotification: false);
         }
         catch (Exception exception)
         {
@@ -182,6 +192,7 @@ public sealed partial class MainPage : Page
             RetryButton.IsEnabled = _failedJobId is not null;
             DiscardButton.IsEnabled = _failedJobId is not null;
             ShowMessage(exception.Message, InfoBarSeverity.Error);
+            await RefreshPendingJobsAsync(showNotification: false);
         }
         finally
         {
@@ -219,6 +230,7 @@ public sealed partial class MainPage : Page
             _failedJobId = null;
             RetryButton.IsEnabled = false;
             DiscardButton.IsEnabled = false;
+            await RefreshPendingJobsAsync(showNotification: false);
             ShowMessage(
                 "Pending metadata discarded; saved artifacts were preserved.",
                 InfoBarSeverity.Informational);
@@ -262,26 +274,29 @@ public sealed partial class MainPage : Page
                 throw new InvalidOperationException(registration.Error);
             }
 
-            var oldOcrKey = await _services.Secrets.GetAsync("ocr-api-key");
-            var oldLlmKey = await _services.Secrets.GetAsync("llm-api-key");
             try
             {
-                if (!string.IsNullOrEmpty(OcrKeyBox.Password))
-                {
-                    await _services.Secrets.SetAsync("ocr-api-key", OcrKeyBox.Password);
-                }
-
-                if (!string.IsNullOrEmpty(LlmKeyBox.Password))
-                {
-                    await _services.Secrets.SetAsync("llm-api-key", LlmKeyBox.Password);
-                }
-
-                _ = await _services.Worker.RequestAsync<SaveResult>("save_settings", candidate);
+                var saver = new LogicalSettingsSaver(_services.Secrets);
+                await saver.SaveAsync(
+                    new Dictionary<string, string?>
+                    {
+                        ["ocr-api-key"] = string.IsNullOrEmpty(OcrKeyBox.Password)
+                            ? null
+                            : OcrKeyBox.Password,
+                        ["llm-api-key"] = string.IsNullOrEmpty(LlmKeyBox.Password)
+                            ? null
+                            : LlmKeyBox.Password,
+                    },
+                    async cancellationToken =>
+                    {
+                        _ = await _services.Worker.RequestAsync<SaveResult>(
+                            "save_settings",
+                            candidate,
+                            cancellationToken);
+                    });
             }
             catch
             {
-                await RestoreSecretAsync("ocr-api-key", oldOcrKey);
-                await RestoreSecretAsync("llm-api-key", oldLlmKey);
                 RegisterHotkey(_settings.Hotkey);
                 throw;
             }
@@ -289,6 +304,7 @@ public sealed partial class MainPage : Page
             _settings = candidate;
             OcrKeyBox.Password = string.Empty;
             LlmKeyBox.Password = string.Empty;
+            await RefreshSecretStatusAsync();
             HotkeyStatusText.Text = "Registered";
             StatusText.Text = "Ready";
             ShowMessage("Settings saved.", InfoBarSeverity.Success);
@@ -420,7 +436,7 @@ public sealed partial class MainPage : Page
 
     private void OpenFolder_Click(object sender, RoutedEventArgs e) => OpenPath(_settings.NotesRoot);
 
-    private async Task RefreshPendingJobsAsync()
+    private async Task RefreshPendingJobsAsync(bool showNotification = true)
     {
         if (_services is null)
         {
@@ -430,14 +446,43 @@ public sealed partial class MainPage : Page
         var result = await _services.Worker.RequestAsync<PendingJobsResult>(
             "list_pending_jobs",
             new { });
-        var pending = result.Jobs.LastOrDefault();
-        if (pending is not null)
+        PendingJobsBox.Items.Clear();
+        _pendingJobs.Clear();
+        foreach (var pending in result.Jobs)
         {
-            _failedJobId = pending.JobId;
-            RetryButton.IsEnabled = true;
-            DiscardButton.IsEnabled = true;
-            ShowMessage("An incomplete capture can be retried.", InfoBarSeverity.Warning);
+            _pendingJobs[pending.JobId] = pending;
+            PendingJobsBox.Items.Add(
+                new ComboBoxItem
+                {
+                    Content = $"{pending.CapturedAt.ToLocalTime():yyyy-MM-dd HH:mm:ss} · {pending.Stage} · {pending.JobId}",
+                    Tag = pending.JobId,
+                });
         }
+
+        PendingJobsPanel.Visibility = result.Jobs.Count == 0
+            ? Visibility.Collapsed
+            : Visibility.Visible;
+        if (PendingJobsBox.Items.Count > 0)
+        {
+            PendingJobsBox.SelectedIndex = PendingJobsBox.Items.Count - 1;
+            if (showNotification)
+            {
+                ShowMessage("An incomplete capture can be retried.", InfoBarSeverity.Warning);
+            }
+        }
+        else
+        {
+            _failedJobId = null;
+            RetryButton.IsEnabled = false;
+            DiscardButton.IsEnabled = false;
+        }
+    }
+
+    private void PendingJobsBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        _failedJobId = (PendingJobsBox.SelectedItem as ComboBoxItem)?.Tag?.ToString();
+        RetryButton.IsEnabled = _failedJobId is not null;
+        DiscardButton.IsEnabled = _failedJobId is not null;
     }
 
     private AppSettings ReadSettings() => new()
@@ -554,6 +599,7 @@ public sealed partial class MainPage : Page
             {
                 await stream.WriteAsync(bytes);
                 await stream.FlushAsync();
+                stream.Flush(flushToDisk: true);
             }
 
             File.Move(temporary, path, overwrite: false);
@@ -564,21 +610,19 @@ public sealed partial class MainPage : Page
         }
     }
 
-    private async Task RestoreSecretAsync(string name, string? value)
+    private async Task RefreshSecretStatusAsync()
     {
         if (_services is null)
         {
             return;
         }
 
-        if (value is null)
-        {
-            await _services.Secrets.RemoveAsync(name);
-        }
-        else
-        {
-            await _services.Secrets.SetAsync(name, value);
-        }
+        OcrKeyStatusText.Text = await _services.Secrets.GetAsync("ocr-api-key") is null
+            ? "Not configured"
+            : "Configured";
+        LlmKeyStatusText.Text = await _services.Secrets.GetAsync("llm-api-key") is null
+            ? "Not configured"
+            : "Configured";
     }
 
     private static void OpenPath(string? path)
@@ -597,6 +641,11 @@ public sealed partial class MainPage : Page
     private sealed record ProviderTestResult(
         [property: System.Text.Json.Serialization.JsonPropertyName("duration_ms")] int DurationMs,
         [property: System.Text.Json.Serialization.JsonPropertyName("character_count")] int CharacterCount);
-    private sealed record PendingJobSummary([property: System.Text.Json.Serialization.JsonPropertyName("job_id")] string JobId);
+    private sealed record PendingJobSummary(
+        [property: System.Text.Json.Serialization.JsonPropertyName("job_id")] string JobId,
+        [property: System.Text.Json.Serialization.JsonPropertyName("captured_at")] DateTimeOffset CapturedAt,
+        string Stage,
+        [property: System.Text.Json.Serialization.JsonPropertyName("ocr_model")] string OcrModel,
+        [property: System.Text.Json.Serialization.JsonPropertyName("llm_model")] string LlmModel);
     private sealed record PendingJobsResult(IReadOnlyList<PendingJobSummary> Jobs);
 }

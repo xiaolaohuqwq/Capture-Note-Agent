@@ -3,9 +3,9 @@ from __future__ import annotations
 from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
-from typing import Protocol
+from typing import Literal, Protocol
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, field_validator
 
 
 class OcrMode(StrEnum):
@@ -75,6 +75,33 @@ class CaptureResult(BaseModel):
     note_path: Path
 
 
+class OcrRuntimeConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mode: OcrMode = OcrMode.PP_OCR_V6
+    base_url: AnyHttpUrl
+    endpoint: str
+    api_key: str = ""
+    auth_scheme: Literal["Bearer", "token", "X-API-Key", "None"] = "Bearer"
+    timeout_seconds: float = Field(default=60, ge=5, le=300)
+
+    @field_validator("endpoint")
+    @classmethod
+    def validate_endpoint(cls, value: str) -> str:
+        if not value.startswith("/") or "?" in value or "#" in value:
+            raise ValueError("endpoint must be an absolute URL path")
+        return value
+
+
+class LlmRuntimeConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    base_url: AnyHttpUrl
+    api_key: str = ""
+    model: str = Field(min_length=1, max_length=256)
+    timeout_seconds: float = Field(default=60, ge=5, le=300)
+
+
 class OcrClient(Protocol):
     async def recognize(self, png_path: Path) -> OcrDocument: ...
 
@@ -87,8 +114,8 @@ class CaptureRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     job_id: str = Field(min_length=6, max_length=64)
-    ocr: dict[str, object]
-    llm: dict[str, object]
+    ocr: OcrRuntimeConfig
+    llm: LlmRuntimeConfig
     prompt: str
     note_template: str
     max_ocr_characters_for_llm: int = Field(default=50_000, ge=100, le=2_000_000)

@@ -1,4 +1,4 @@
-namespace CaptureNote_App.Platform.Secrets;
+namespace CaptureNote.Host.Settings;
 
 public interface ISecretStore
 {

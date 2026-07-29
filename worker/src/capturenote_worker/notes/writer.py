@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from pathlib import Path
 
 
@@ -31,6 +32,7 @@ class NoteWriter:
                 with note_path.open("a", encoding="utf-8", newline="\n") as stream:
                     stream.write(prefix + entry)
                     stream.flush()
+                    os.fsync(stream.fileno())
 
             await asyncio.to_thread(write)
             return True

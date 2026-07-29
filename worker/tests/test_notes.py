@@ -47,6 +47,8 @@ def test_template_is_strict_literal_and_has_one_final_newline() -> None:
     assert rendered == "literal {{ocr_model}} / PP-OCRv6\n"
     with pytest.raises(ValueError, match="unknown"):
         NoteTemplateValidator.validate("{{does_not_exist}}")
+    with pytest.raises(ValueError, match="malformed"):
+        NoteTemplateValidator.validate("{{summary-not-valid}}")
 
 
 @pytest.mark.asyncio

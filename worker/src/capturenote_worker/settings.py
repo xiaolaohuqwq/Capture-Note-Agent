@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import uuid
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlparse
@@ -30,7 +32,7 @@ class AppSettings(BaseModel):
     ocr_base_url: str = "http://127.0.0.1:8080"
     pp_ocr_v6_endpoint: str = "/ocr"
     paddle_ocr_vl16_endpoint: str = "/layout-parsing"
-    ocr_auth_scheme: str = "Bearer"
+    ocr_auth_scheme: Literal["Bearer", "token", "X-API-Key", "None"] = "Bearer"
     llm_provider: Literal["DeepSeek", "Custom"] = "DeepSeek"
     llm_base_url: str = "https://api.deepseek.com"
     llm_model: str = "deepseek-chat"
@@ -56,12 +58,32 @@ class AppSettings(BaseModel):
             raise ValueError("endpoint must be an absolute URL path")
         return value
 
-    @field_validator("llm_model", "hotkey", "llm_prompt")
+    @field_validator("llm_model", "llm_prompt")
     @classmethod
     def validate_non_empty(cls, value: str) -> str:
         if not value.strip():
             raise ValueError("value cannot be empty")
         return value.strip()
+
+    @field_validator("hotkey")
+    @classmethod
+    def validate_hotkey(cls, value: str) -> str:
+        parts = [part.strip() for part in value.split("+") if part.strip()]
+        modifiers = [
+            part.upper() for part in parts if part.upper() in {"CTRL", "ALT", "SHIFT", "WIN"}
+        ]
+        keys = [
+            part.upper() for part in parts if part.upper() not in {"CTRL", "ALT", "SHIFT", "WIN"}
+        ]
+        valid_key = len(keys) == 1 and (
+            bool(re.fullmatch(r"[A-Z0-9]", keys[0]))
+            or bool(re.fullmatch(r"F(?:[1-9]|1[0-9]|2[0-4])", keys[0]))
+        )
+        if not modifiers or len(modifiers) != len(set(modifiers)) or not valid_key:
+            raise ValueError(
+                "hotkey requires unique modifiers and one letter, number, or F1-F24 key"
+            )
+        return "+".join(parts)
 
     @field_validator("note_template")
     @classmethod
@@ -111,7 +133,7 @@ class SettingsStore:
 
     def save(self, settings: AppSettings) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = self.path.with_suffix(f".tmp-{os.getpid()}")
+        temporary = self.path.with_suffix(f".tmp-{os.getpid()}-{uuid.uuid4().hex}")
         payload = settings.model_dump(mode="json")
         with temporary.open("x", encoding="utf-8", newline="\n") as stream:
             json.dump(payload, stream, ensure_ascii=False, indent=2)
