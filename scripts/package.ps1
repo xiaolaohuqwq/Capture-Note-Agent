@@ -124,7 +124,7 @@ try {
         }
 
     Compress-Archive `
-        -Path (Join-Path $portableDirectory "*") `
+        -Path $portableDirectory `
         -DestinationPath $portableArchive `
         -CompressionLevel Optimal `
         -Force
