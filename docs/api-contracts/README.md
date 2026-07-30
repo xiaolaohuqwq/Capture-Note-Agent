@@ -15,16 +15,16 @@ Both `PP-OCRv6` and `PaddleOCR-VL-1.6` use this asynchronous contract:
 - Completed result location: `data.resultUrl.jsonUrl`
 - Result: newline-delimited JSON fetched from that URL
 
-The PP-OCRv6 example disables document orientation classification, document unwarping, and text-line orientation. The PaddleOCR-VL-1.6 example disables document orientation classification, document unwarping, and chart recognition. CaptureNote sends those exact verified optional fields and does not download the example's derivative OCR/layout images.
+The PP-OCRv6 example disables document orientation classification, document unwarping, and text-line orientation. The PaddleOCR-VL-1.6 example disables document orientation classification, document unwarping, and chart recognition. CaptureNoteAgent sends those exact verified optional fields and does not download the example's derivative OCR/layout images.
 
-The hosted implementation applies bounded HTTP retries to submission, polling, and result download; the configured request timeout also bounds the polling period. Canceling CaptureNote polling does not prove that the remote job was canceled, so the provider may still finish or bill that submitted job.
+The hosted implementation applies bounded HTTP retries to submission, polling, and result download; the configured request timeout also bounds the polling period. Canceling CaptureNoteAgent polling does not prove that the remote job was canceled, so the provider may still finish or bill that submitted job.
 
-Contract-shaped sanitized tests cover submission, polling, failed-job redaction, cancellation, PP-OCRv6 JSONL, and PaddleOCR-VL-1.6 Markdown JSONL. On 2026-07-30, one harmless 682 x 176 PNG completed successfully with each model through CaptureNote's client. PP-OCRv6 returned 63 characters in four blocks; PaddleOCR-VL-1.6 returned 298 characters in one Markdown block containing HTML layout markup. No task ID, OCR text, raw response, or credential was retained.
+Contract-shaped sanitized tests cover submission, polling, failed-job redaction, cancellation, PP-OCRv6 JSONL, and PaddleOCR-VL-1.6 Markdown JSONL. On 2026-07-30, one harmless 682 x 176 PNG completed successfully with each model through CaptureNoteAgent's client. PP-OCRv6 returned 63 characters in four blocks; PaddleOCR-VL-1.6 returned 298 characters in one Markdown block containing HTML layout markup. No task ID, OCR text, raw response, or credential was retained.
 
 Release acceptance still requires sanitized 400, 401/403, 429, and server-error envelopes where available. Image-size, rate, timeout, retention, and billing limits are not present in the supplied examples and must be confirmed from the account/product documentation before claiming the hosted contract is fully verified.
 
 ## Self-hosted compatibility
 
-Configurable self-hosted endpoints remain supported: `POST /ocr` for PP-OCRv6 and `POST /layout-parsing` for PaddleOCR-VL-1.6, using base64 `file` and `fileType: 1`. CaptureNote selects the hosted job flow when the configured endpoint path ends in `/jobs`; other endpoints use the self-hosted request shape.
+Configurable self-hosted endpoints remain supported: `POST /ocr` for PP-OCRv6 and `POST /layout-parsing` for PaddleOCR-VL-1.6, using base64 `file` and `fileType: 1`. CaptureNoteAgent selects the hosted job flow when the configured endpoint path ends in `/jobs`; other endpoints use the self-hosted request shape.
 
 No private image, OCR text, raw response, or credential may be checked in.

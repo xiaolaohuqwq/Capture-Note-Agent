@@ -1,8 +1,7 @@
 [CmdletBinding()]
 param(
     [ValidateSet("Debug", "Release")]
-    [string]$Configuration = "Release",
-    [switch]$BuildDevelopmentMsix
+    [string]$Configuration = "Release"
 )
 
 $ErrorActionPreference = "Stop"
@@ -11,14 +10,12 @@ $artifactsDirectory = Join-Path $repositoryRoot "artifacts"
 $workerOutput = Join-Path $repositoryRoot "artifacts\worker"
 $workerDirectory = Join-Path $workerOutput "capturenote-worker"
 $workerExecutable = Join-Path $workerDirectory "capturenote-worker.exe"
-$portableDirectory = Join-Path $repositoryRoot "artifacts\CaptureNote-portable-win-x64"
+$portableDirectory = Join-Path $repositoryRoot "artifacts\CaptureNoteAgent-portable-win-x64"
 $portableAppDirectory = Join-Path $portableDirectory "app"
-$portableLauncher = Join-Path $portableDirectory "CaptureNote.exe"
-$portableExecutable = Join-Path $portableAppDirectory "CaptureNote.App.exe"
+$portableLauncher = Join-Path $portableDirectory "CaptureNoteAgent.exe"
+$portableExecutable = Join-Path $portableAppDirectory "CaptureNoteAgent.App.exe"
 $portableWorkerExecutable = Join-Path $portableAppDirectory "worker\capturenote-worker.exe"
-$portableArchive = Join-Path $repositoryRoot "artifacts\CaptureNote-portable-win-x64.zip"
-$developmentCer = Join-Path $repositoryRoot "artifacts\CaptureNote.Development.cer"
-$developmentCertificate = $null
+$portableArchive = Join-Path $repositoryRoot "artifacts\CaptureNoteAgent-portable-win-x64.zip"
 
 function Assert-LastExitCode([string]$Step) {
     if ($LASTEXITCODE -ne 0) {
@@ -94,8 +91,6 @@ try {
         -p:WindowsPackageType=None `
         -p:WindowsAppSDKSelfContained=true `
         -p:SelfContained=true `
-        -p:GenerateAppxPackageOnBuild=false `
-        -p:AppxPackageSigningEnabled=false `
         -p:DebugSymbols=false `
         -p:DebugType=None `
         --output $portableAppDirectory
@@ -156,52 +151,7 @@ try {
         -DestinationPath $portableArchive `
         -CompressionLevel Optimal `
         -Force
-
-    if ($BuildDevelopmentMsix) {
-        $developmentCertificate = New-SelfSignedCertificate `
-            -Type Custom `
-            -Subject "CN=AppPublisher" `
-            -FriendlyName "CaptureNote Development" `
-            -CertStoreLocation "Cert:\CurrentUser\My" `
-            -KeyAlgorithm RSA `
-            -KeyLength 2048 `
-            -HashAlgorithm SHA256 `
-            -KeyExportPolicy Exportable `
-            -KeyUsage DigitalSignature `
-            -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.3")
-        Export-Certificate -Cert $developmentCertificate -FilePath $developmentCer | Out-Null
-
-        dotnet publish src/CaptureNote.App/CaptureNote.App.csproj `
-            -c $Configuration `
-            -p:Platform=x64 `
-            -p:GenerateAppxPackageOnBuild=true `
-            -p:AppxPackageSigningEnabled=true `
-            -p:PackageCertificateThumbprint=$($developmentCertificate.Thumbprint) `
-            -p:AppxBundle=Never `
-            -p:DebugSymbols=false `
-            -p:DebugType=None
-        Assert-LastExitCode "development MSIX dotnet publish"
-
-        $msix = Get-ChildItem `
-            -Path (Join-Path $repositoryRoot "src\CaptureNote.App\AppPackages") `
-            -Filter *.msix `
-            -Recurse | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-        if ($null -eq $msix) {
-            throw "The packaged MSIX was not created."
-        }
-
-        $packageEntries = tar -tf $msix.FullName
-        Assert-LastExitCode "MSIX content inspection"
-        if ($packageEntries -notcontains "worker/capturenote-worker.exe") {
-            throw "The app output does not contain the bundled worker executable."
-        }
-
-        Copy-Item -LiteralPath $developmentCer -Destination $msix.DirectoryName -Force
-    }
 }
 finally {
-    if ($null -ne $developmentCertificate) {
-        Remove-Item -LiteralPath $developmentCertificate.PSPath -Force
-    }
     Pop-Location
 }

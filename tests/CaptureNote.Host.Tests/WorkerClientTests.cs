@@ -178,7 +178,8 @@ public sealed class WorkerClientTests
             Assert.Equal("harmless OCR\n", await File.ReadAllTextAsync(prepared.TextPath));
             var note = await File.ReadAllTextAsync(prepared.NotePath);
             Assert.Contains("harmless summary", note, StringComparison.Ordinal);
-            Assert.Contains($"capturenote:{prepared.JobId}", note, StringComparison.Ordinal);
+            Assert.DoesNotContain("<!-- capturenote:", note, StringComparison.Ordinal);
+            Assert.Matches(@"(?m)^## \d{2}:\d{2}$", note);
         }
         finally
         {
@@ -273,7 +274,7 @@ public sealed class WorkerClientTests
             timeout_seconds = 30,
         },
         prompt = "Summarize only the supplied harmless text.",
-        note_template = "{{summary}}\n{{screenshot_file}}\n{{text_file}}\n",
+        note_template = "## {{captured_at}}\n{{summary}}\n{{screenshot_file}}\n{{text_file}}\n",
         max_ocr_characters_for_llm = 50000,
     };
 

@@ -4,6 +4,8 @@ namespace CaptureNote_App.Services;
 
 public sealed record AppSettings
 {
+    public const int DefaultRequestTimeoutSeconds = 60;
+
     [JsonPropertyName("schema_version")]
     public int SchemaVersion { get; init; } = 1;
 
@@ -14,7 +16,7 @@ public sealed record AppSettings
     public string UiLanguage { get; init; } = "zh-CN";
 
     [JsonPropertyName("hotkey")]
-    public string Hotkey { get; init; } = "Ctrl+Alt+S";
+    public string Hotkey { get; init; } = "Ctrl+Shift+K";
 
     [JsonPropertyName("ocr_mode")]
     public string OcrMode { get; init; } = "PpOcrV6";
@@ -31,14 +33,11 @@ public sealed record AppSettings
     [JsonPropertyName("ocr_auth_scheme")]
     public string OcrAuthScheme { get; init; } = "Bearer";
 
-    [JsonPropertyName("llm_provider")]
-    public string LlmProvider { get; init; } = "DeepSeek";
-
     [JsonPropertyName("llm_base_url")]
     public string LlmBaseUrl { get; init; } = "https://api.deepseek.com";
 
     [JsonPropertyName("llm_model")]
-    public string LlmModel { get; init; } = "deepseek-chat";
+    public string LlmModel { get; init; } = "deepseek-v4-flash";
 
     [JsonPropertyName("llm_prompt")]
     public string LlmPrompt { get; init; } = DefaultPrompt;
@@ -46,27 +45,19 @@ public sealed record AppSettings
     [JsonPropertyName("note_template")]
     public string NoteTemplate { get; init; } = DefaultTemplate;
 
-    [JsonPropertyName("request_timeout_seconds")]
-    public int RequestTimeoutSeconds { get; init; } = 60;
-
     [JsonPropertyName("max_ocr_characters_for_llm")]
     public int MaxOcrCharactersForLlm { get; init; } = 50_000;
 
-    [JsonPropertyName("start_with_windows")]
-    public bool StartWithWindows { get; init; }
-
     public const string DefaultPrompt =
-        "You turn OCR text from a message screenshot into a concise Chinese note. " +
+        "You turn OCR text from a message screenshot into a concise Chinese note sentence. " +
         "Preserve decisions, factual claims, disagreements, and actionable items. " +
         "Do not invent missing context or silently correct uncertain names. Return only " +
-        "the note body in Markdown; do not add a title or code fence.";
+        "the note body in Markdown; do not add a title or code fence. You must prepend \"> \" " +
+        "to the beginning of EVERY single line in your response.";
 
     public const string DefaultTemplate = """
-        ## {{captured_at}}
-
+        > [!NOTE] {{captured_at}}
         {{summary}}
-
-        - Screenshot: ![]({{screenshot_file}})
-        - OCR text: [open text]({{text_file}})
+        > [shot]({{screenshot_file}}) [text]({{text_file}})
         """;
 }

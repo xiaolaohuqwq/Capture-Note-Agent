@@ -55,7 +55,7 @@ public sealed class JsonlWorkerClient(WorkerClientOptions options) : IWorkerClie
         if (!process.Start())
         {
             process.Dispose();
-            throw new InvalidOperationException("The CaptureNote worker did not start.");
+            throw new InvalidOperationException("The CaptureNoteAgent worker did not start.");
         }
 
         _process = process;
@@ -355,14 +355,14 @@ public sealed class JsonlWorkerClient(WorkerClientOptions options) : IWorkerClie
         {
             throw new WorkerOperationException(
                 "worker_exit",
-                "CaptureNote worker exited unexpectedly.");
+                "CaptureNoteAgent worker exited unexpectedly.");
         }
 
         return _process;
     }
 
     private void OnWorkerExited(object? sender, EventArgs args) =>
-        FailAll(new WorkerOperationException("worker_exit", "CaptureNote worker exited unexpectedly."));
+        FailAll(new WorkerOperationException("worker_exit", "CaptureNoteAgent worker exited unexpectedly."));
 
     private void FailAll(Exception exception)
     {

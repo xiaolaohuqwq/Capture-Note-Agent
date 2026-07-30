@@ -3,12 +3,9 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 
-DEFAULT_TEMPLATE = """## {{captured_at}}
-
+DEFAULT_TEMPLATE = """> [!NOTE] {{captured_at}}
 {{summary}}
-
-- Screenshot: ![]({{screenshot_file}})
-- OCR text: [open text]({{text_file}})
+> [shot]({{screenshot_file}}) [text]({{text_file}})
 """
 
 SUPPORTED_VARIABLES = frozenset(

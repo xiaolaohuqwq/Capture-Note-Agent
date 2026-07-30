@@ -196,7 +196,7 @@ class WorkerServer:
                     "summary": "示例摘要",
                     "screenshot_file": "images/sample.png",
                     "text_file": "texts/sample.txt",
-                    "captured_at": "2026-07-30 14:23:55",
+                    "captured_at": "14:23",
                     "ocr_model": "PP-OCRv6",
                 },
             )

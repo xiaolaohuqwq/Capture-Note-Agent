@@ -44,23 +44,6 @@ function New-LogoBitmap([System.Drawing.Image]$Image, [int]$Width, [int]$Height,
     return $bitmap
 }
 
-function Save-LogoPng(
-    [System.Drawing.Image]$Image,
-    [string]$Name,
-    [int]$Width,
-    [int]$Height,
-    [int]$MarkSize) {
-    $bitmap = New-LogoBitmap $Image $Width $Height $MarkSize
-    try {
-        $bitmap.Save(
-            (Join-Path $assetsDirectory $Name),
-            [System.Drawing.Imaging.ImageFormat]::Png)
-    }
-    finally {
-        $bitmap.Dispose()
-    }
-}
-
 function Convert-BitmapToPngBytes([System.Drawing.Bitmap]$Bitmap) {
     $stream = [System.IO.MemoryStream]::new()
     try {
@@ -121,14 +104,6 @@ function Save-MultiSizeIcon([System.Drawing.Image]$Image, [string]$Path) {
 
 $sourceImage = [System.Drawing.Image]::FromFile($sourcePath)
 try {
-    Save-LogoPng $sourceImage "Square150x150Logo.scale-200.png" 300 300 270
-    Save-LogoPng $sourceImage "Square44x44Logo.scale-200.png" 88 88 76
-    Save-LogoPng $sourceImage "Square44x44Logo.targetsize-24_altform-unplated.png" 24 24 21
-    Save-LogoPng $sourceImage "Square44x44Logo.targetsize-48_altform-lightunplated.png" 48 48 42
-    Save-LogoPng $sourceImage "StoreLogo.png" 50 50 44
-    Save-LogoPng $sourceImage "LockScreenLogo.scale-200.png" 48 48 42
-    Save-LogoPng $sourceImage "Wide310x150Logo.scale-200.png" 620 300 240
-    Save-LogoPng $sourceImage "SplashScreen.scale-200.png" 1240 600 300
     Save-MultiSizeIcon $sourceImage (Join-Path $assetsDirectory "AppIcon.ico")
 }
 finally {

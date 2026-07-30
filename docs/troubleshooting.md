@@ -2,11 +2,11 @@
 
 ## Capture overlay does not open
 
-Confirm the app was fully extracted on Windows 10 build 17763 or later and that `ms-screenclip:` opens from the Run dialog. Do not run `CaptureNote.exe` from inside the ZIP or separate it from the adjacent `app` directory. CaptureNote times out without changing notes when no new clipboard bitmap arrives.
+Confirm the app was fully extracted on Windows 10 build 17763 or later and that `ms-screenclip:` opens from the Run dialog. Do not run `CaptureNoteAgent.exe` from inside the ZIP or separate it from the adjacent `app` directory. CaptureNoteAgent times out without changing notes when no new clipboard bitmap arrives.
 
 ## Shortcut does not register
 
-Choose another combination containing Ctrl, Alt, Shift, or Win plus one letter, number, or function key. CaptureNote tests the new registration before releasing the old one.
+Choose another combination containing Ctrl, Alt, Shift, or Win plus one letter, number, or function key. CaptureNoteAgent tests the new registration before releasing the old one.
 
 ## Provider request fails
 
@@ -14,4 +14,4 @@ Use the exact provider Base URL, endpoint, authentication scheme, and model ID. 
 
 ## Retry behavior
 
-Pending jobs appear after restart. Retry preserves existing PNG/TXT artifacts and scans the daily note marker before append. Discard removes only recovery metadata.
+Pending jobs appear after restart. Retry preserves existing PNG/TXT artifacts and checks the local append completion record before writing the daily note. Discard removes only recovery metadata.

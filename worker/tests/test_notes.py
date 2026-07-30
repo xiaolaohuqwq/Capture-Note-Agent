@@ -52,8 +52,8 @@ def test_template_is_strict_literal_and_has_one_final_newline() -> None:
 
 
 @pytest.mark.asyncio
-async def test_note_append_separator_and_duplicate_marker(tmp_path: Path) -> None:
-    writer = NoteWriter()
+async def test_note_append_separator_and_duplicate_completion_record(tmp_path: Path) -> None:
+    writer = NoteWriter(tmp_path / "completed")
     note = tmp_path / "daily.md"
 
     assert await writer.append(note, "a1b2c3", "first\n")
@@ -61,6 +61,6 @@ async def test_note_append_separator_and_duplicate_marker(tmp_path: Path) -> Non
     assert await writer.append(note, "d4e5f6", "second\n")
 
     content = note.read_text(encoding="utf-8")
-    assert content == (
-        "first\n\n<!-- capturenote:a1b2c3 -->\n\nsecond\n\n<!-- capturenote:d4e5f6 -->\n"
-    )
+    assert content == "first\n\nsecond\n"
+    assert "capturenote:" not in content
+    assert len(list(writer.completion_root.glob("*.json"))) == 2

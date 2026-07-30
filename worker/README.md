@@ -1,4 +1,4 @@
-# CaptureNote worker
+# CaptureNoteAgent worker
 
 The worker is a long-lived, protocol-only JSONL process. Run it with:
 

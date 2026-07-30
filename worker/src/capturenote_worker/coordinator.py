@@ -32,7 +32,7 @@ class CaptureJobCoordinator:
 
     def __init__(self, manifests: ManifestStore | None = None) -> None:
         self.manifests = manifests or ManifestStore()
-        self.writer = NoteWriter()
+        self.writer = NoteWriter(self.manifests.root.parent / "completed-note-writes")
 
     async def run(self, request: CaptureRequest, emit: EventSink) -> CaptureResult:
         if self._lock.locked():
@@ -53,6 +53,7 @@ class CaptureJobCoordinator:
     ) -> CaptureResult:
         if await self.writer.contains(job.note_path, job.job_id):
             self.manifests.discard(job.job_id)
+            await self.writer.forget(job.job_id)
             return CaptureResult(
                 job_id=job.job_id,
                 summary="",
@@ -114,13 +115,14 @@ class CaptureJobCoordinator:
                 "summary": summary,
                 "screenshot_file": job.screenshot_path.relative_to(job.note_path.parent).as_posix(),
                 "text_file": job.text_path.relative_to(job.note_path.parent).as_posix(),
-                "captured_at": job.captured_at.astimezone().strftime("%Y-%m-%d %H:%M:%S"),
+                "captured_at": job.captured_at.astimezone().strftime("%H:%M"),
                 "ocr_model": document.model,
             },
         )
         await self.writer.append(job.note_path, job.job_id, rendered)
         self.manifests.transition(job, JobStage.NOTE_APPENDED)
         self.manifests.discard(job.job_id)
+        await self.writer.forget(job.job_id)
         await emit("progress", {"stage": JobStage.NOTE_APPENDED.value})
         return CaptureResult(
             job_id=job.job_id,

@@ -15,10 +15,11 @@ from .models import OcrMode
 from .notes import DEFAULT_TEMPLATE, NoteTemplateValidator
 
 DEFAULT_PROMPT = (
-    "You turn OCR text from a message screenshot into a concise Chinese note. "
+    "You turn OCR text from a message screenshot into a concise Chinese note sentence. "
     "Preserve decisions, factual claims, disagreements, and actionable items. "
     "Do not invent missing context or silently correct uncertain names. Return only "
-    "the note body in Markdown; do not add a title or code fence."
+    'the note body in Markdown; do not add a title or code fence. You must prepend "> " '
+    "to the beginning of EVERY single line in your response."
 )
 
 
@@ -28,20 +29,17 @@ class AppSettings(BaseModel):
     schema_version: int = 1
     notes_root: Path | None = None
     ui_language: Literal["zh-CN", "en-US"] = "zh-CN"
-    hotkey: str = "Ctrl+Alt+S"
+    hotkey: str = "Ctrl+Shift+K"
     ocr_mode: OcrMode = OcrMode.PP_OCR_V6
     ocr_base_url: str = "https://paddleocr.aistudio-app.com"
     pp_ocr_v6_endpoint: str = "/api/v2/ocr/jobs"
     paddle_ocr_vl16_endpoint: str = "/api/v2/ocr/jobs"
     ocr_auth_scheme: Literal["Bearer", "token", "X-API-Key", "None"] = "Bearer"
-    llm_provider: Literal["DeepSeek", "Custom"] = "DeepSeek"
     llm_base_url: str = "https://api.deepseek.com"
-    llm_model: str = "deepseek-chat"
+    llm_model: str = "deepseek-v4-flash"
     llm_prompt: str = DEFAULT_PROMPT
     note_template: str = DEFAULT_TEMPLATE
-    request_timeout_seconds: int = Field(default=60, ge=5, le=300)
     max_ocr_characters_for_llm: int = Field(default=50_000, ge=100, le=2_000_000)
-    start_with_windows: bool = False
 
     @field_validator("ocr_base_url", "llm_base_url")
     @classmethod
@@ -131,6 +129,8 @@ class SettingsStore:
                 "StartWithWindows": "start_with_windows",
             }
             data = {legacy_names.get(key, key): value for key, value in data.items()}
+        for deprecated in ("llm_provider", "request_timeout_seconds", "start_with_windows"):
+            data.pop(deprecated, None)
         return AppSettings.model_validate(data)
 
     def save(self, settings: AppSettings) -> None:

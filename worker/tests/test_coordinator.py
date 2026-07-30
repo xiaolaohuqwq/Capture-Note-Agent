@@ -111,7 +111,7 @@ def create_job(tmp_path: Path, manifests: ManifestStore) -> str:
     screenshot.write_bytes(b"\x89PNG\r\n\x1a\nfixture")
     job = new_pending_job(
         job_id=job_id,
-        captured_at=datetime(2026, 7, 30, 12, tzinfo=UTC),
+        captured_at=datetime(2026, 7, 30, 12, 34, tzinfo=UTC),
         ocr_model="PP-OCRv6",
         llm_model="model",
         screenshot_path=screenshot,
@@ -144,7 +144,10 @@ async def test_happy_path_orders_stages_and_deletes_manifest(
     assert not manifests.path_for(job_id).exists()
     assert (tmp_path / "texts" / "capture.txt").read_text(encoding="utf-8") == "durable OCR text\n"
     note = (tmp_path / "2026-07-30.md").read_text(encoding="utf-8")
-    assert note.count(f"<!-- capturenote:{job_id} -->") == 1
+    assert note.splitlines()[0].startswith("> [!NOTE] ")
+    assert note.splitlines()[0].endswith(":34")
+    assert "capturenote:" not in note
+    assert not (tmp_path / "completed-note-writes" / f"{job_id}.json").exists()
 
 
 @pytest.mark.asyncio
@@ -178,13 +181,14 @@ async def test_llm_failure_preserves_png_txt_and_retry_skips_ocr(
 
 
 @pytest.mark.asyncio
-async def test_existing_marker_prevents_duplicate_append(
+async def test_existing_completion_record_prevents_duplicate_append(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     manifests = ManifestStore(tmp_path / "jobs")
     job_id = create_job(tmp_path, manifests)
     job = manifests.load(job_id)
-    job.note_path.write_text(f"entry\n<!-- capturenote:{job_id} -->\n", encoding="utf-8")
+    coordinator = CaptureJobCoordinator(manifests)
+    assert await coordinator.writer.append(job.note_path, job_id, "entry\n")
     monkeypatch.setattr(
         coordinator_module,
         "create_ocr_client",
@@ -194,10 +198,11 @@ async def test_existing_marker_prevents_duplicate_append(
     async def emit(_kind: str, _payload: dict[str, Any]) -> None:
         return None
 
-    await CaptureJobCoordinator(manifests).run(make_request(job_id), emit)
+    await coordinator.run(make_request(job_id), emit)
 
-    assert job.note_path.read_text(encoding="utf-8").count(f"capturenote:{job_id}") == 1
+    assert job.note_path.read_text(encoding="utf-8") == "entry\n"
     assert not manifests.path_for(job_id).exists()
+    assert not (tmp_path / "completed-note-writes" / f"{job_id}.json").exists()
 
 
 @pytest.mark.asyncio

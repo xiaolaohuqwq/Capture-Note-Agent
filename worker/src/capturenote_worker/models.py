@@ -11,6 +11,7 @@ from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, field_validator
 class OcrMode(StrEnum):
     PP_OCR_V6 = "PpOcrV6"
     PADDLE_OCR_VL_16 = "PaddleOcrVl16"
+    CUSTOM = "Custom"
 
 
 class JobStage(StrEnum):

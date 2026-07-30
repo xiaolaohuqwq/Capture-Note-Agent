@@ -1,6 +1,6 @@
-# CaptureNote
+# CaptureNoteAgent
 
-CaptureNote is a portable Windows desktop app that turns a selected screen region into a durable daily Markdown entry. Windows owns screen capture and secret storage; a bundled Python worker owns OCR/LLM HTTP calls, templates, note storage, and retry manifests.
+CaptureNoteAgent is a portable Windows desktop app that turns a selected screen region into a durable daily Markdown entry. Windows owns screen capture and secret storage; a bundled Python worker owns OCR/LLM HTTP calls, templates, note storage, and retry manifests.
 
 ## Requirements
 
@@ -22,3 +22,7 @@ uv run --project worker capturenote-worker
 ```
 
 API keys are stored in Windows Credential Manager and are sent to the worker only over redirected stdin for the active request. Do not place secrets in tracked files. See `docs/privacy.md` and `docs/architecture.md`.
+
+## License
+
+MIT. See `LICENSE`.

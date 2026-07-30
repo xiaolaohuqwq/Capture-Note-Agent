@@ -4,10 +4,14 @@ using System.Text.Json;
 using CaptureNote.Host.Protocol;
 using CaptureNote.Host.Settings;
 using CaptureNote_App.Services;
+using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Windows.Storage.Pickers;
+using Windows.System;
+using Windows.UI.Core;
 using WinRT.Interop;
 
 namespace CaptureNote_App;
@@ -24,8 +28,6 @@ public sealed partial class MainPage : Page
     private readonly DispatcherTimer _elapsedTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private string _statusKey = "StatusStarting";
     private bool _applyingLanguage;
-    private bool? _hotkeyRegistered;
-    private string? _hotkeyErrorKey;
     private bool _populatingSettings;
     private bool _ocrKeyConfigured;
     private bool _llmKeyConfigured;
@@ -68,11 +70,14 @@ public sealed partial class MainPage : Page
         BackToCaptureButton.Focus(FocusState.Programmatic);
     }
 
-    private void BackToCaptureButton_Click(object sender, RoutedEventArgs e)
+    private async void BackToCaptureButton_Click(object sender, RoutedEventArgs e)
     {
-        SettingsView.Visibility = Visibility.Collapsed;
-        CaptureView.Visibility = Visibility.Visible;
-        OpenSettingsButton.Focus(FocusState.Programmatic);
+        if (await SaveSettingsAsync())
+        {
+            SettingsView.Visibility = Visibility.Collapsed;
+            CaptureView.Visibility = Visibility.Visible;
+            OpenSettingsButton.Focus(FocusState.Programmatic);
+        }
     }
 
     private void ContentView_SizeChanged(object sender, SizeChangedEventArgs e)
@@ -97,49 +102,73 @@ public sealed partial class MainPage : Page
         }
     }
 
-    private void OcrModeBox_SelectionChanged(object sender, SelectionChangedEventArgs e) =>
-        UpdateConditionalSettings();
-
-    private void OcrAuthBox_SelectionChanged(object sender, SelectionChangedEventArgs e) =>
-        UpdateConditionalSettings();
-
-    private void LlmProviderBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void OcrModeBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!_populatingSettings
-            && LlmBaseUrlBox is not null
-            && SelectedTag(LlmProviderBox) == "DeepSeek")
+        if (!_populatingSettings && OcrBaseUrlBox is not null && OcrAuthBox is not null)
         {
-            LlmBaseUrlBox.Text = "https://api.deepseek.com";
-            if (string.IsNullOrWhiteSpace(LlmModelBox.Text))
+            var mode = SelectedTag(OcrModeBox);
+            if (mode != "Custom")
             {
-                LlmModelBox.Text = "deepseek-chat";
+                OcrBaseUrlBox.Text = "https://paddleocr.aistudio-app.com/api/v2/ocr/jobs";
+                SelectTag(OcrAuthBox, "Bearer");
             }
         }
 
         UpdateConditionalSettings();
     }
 
-    private void UpdateConditionalSettings()
+    private void OcrAuthBox_SelectionChanged(object sender, SelectionChangedEventArgs e) =>
+        UpdateConditionalSettings();
+
+    private void HotkeyBox_KeyDown(object sender, KeyRoutedEventArgs e)
     {
-        if (PpEndpointBox is null
-            || VlEndpointBox is null
-            || OcrCredentialPanel is null
-            || LlmBaseUrlBox is null
-            || LlmBaseUrlDescription is null)
+        e.Handled = true;
+        if (e.Key is VirtualKey.Control or VirtualKey.Menu or VirtualKey.Shift
+            or VirtualKey.LeftWindows or VirtualKey.RightWindows)
         {
             return;
         }
 
-        var usesPpOcr = SelectedTag(OcrModeBox) != "PaddleOcrVl16";
-        PpEndpointBox.Visibility = usesPpOcr ? Visibility.Visible : Visibility.Collapsed;
-        VlEndpointBox.Visibility = usesPpOcr ? Visibility.Collapsed : Visibility.Visible;
-        OcrCredentialPanel.Visibility = SelectedTag(OcrAuthBox) == "None"
-            ? Visibility.Collapsed
-            : Visibility.Visible;
+        if (e.Key is VirtualKey.Back or VirtualKey.Delete)
+        {
+            HotkeyBox.Text = string.Empty;
+            return;
+        }
 
-        var usesDeepSeek = SelectedTag(LlmProviderBox) == "DeepSeek";
-        LlmBaseUrlBox.IsReadOnly = usesDeepSeek;
-        LlmBaseUrlDescription.Visibility = usesDeepSeek
+        var key = FormatShortcutKey(e.Key);
+        var modifiers = new List<string>(capacity: 4);
+        AddModifierIfDown(modifiers, VirtualKey.Control, "Ctrl");
+        AddModifierIfDown(modifiers, VirtualKey.Menu, "Alt");
+        AddModifierIfDown(modifiers, VirtualKey.Shift, "Shift");
+        if (IsKeyDown(VirtualKey.LeftWindows) || IsKeyDown(VirtualKey.RightWindows))
+        {
+            modifiers.Add("Win");
+        }
+
+        if (key is null || modifiers.Count == 0)
+        {
+            ShowMessage(T("InvalidShortcut"), InfoBarSeverity.Error);
+            return;
+        }
+
+        modifiers.Add(key);
+        HotkeyBox.Text = string.Join('+', modifiers);
+    }
+
+    private void UpdateConditionalSettings()
+    {
+        if (OcrCredentialPanel is null
+            || OcrBaseUrlBox is null
+            || OcrAuthBox is null)
+        {
+            return;
+        }
+
+        var mode = SelectedTag(OcrModeBox);
+        var isCustom = mode == "Custom";
+        OcrBaseUrlBox.IsEnabled = isCustom;
+        OcrAuthBox.IsEnabled = isCustom;
+        OcrCredentialPanel.Visibility = SelectedTag(OcrAuthBox) == "None"
             ? Visibility.Collapsed
             : Visibility.Visible;
     }
@@ -178,18 +207,24 @@ public sealed partial class MainPage : Page
             string jobId;
             if (retryJobId is null)
             {
-                _services.HideWindow();
+                _services.MinimizeWindow();
                 var image = await _services.ScreenCapture.CaptureRegionAsync(cancellationToken);
-                if (restoreWindow)
-                {
-                    _services.ShowWindow();
-                }
-
                 if (image is null)
                 {
+                    if (restoreWindow)
+                    {
+                        _services.ShowWindow();
+                    }
+
                     SetStatus("StatusCancelled");
                     ShowMessage(T("CaptureTimedOut"), InfoBarSeverity.Informational);
                     return;
+                }
+
+                SetStatus("StatusProcessing");
+                if (restoreWindow)
+                {
+                    _services.ShowWindow();
                 }
 
                 var prepared = await _services.Worker.PrepareCaptureAsync(
@@ -201,7 +236,7 @@ public sealed partial class MainPage : Page
                     cancellationToken);
                 await WriteNewFileAsync(prepared.ScreenshotPath, image.PngBytes);
                 jobId = prepared.JobId;
-                CapturedIcon.Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["AccentTextFillColorPrimaryBrush"];
+                UpdateProgress("Captured");
             }
             else
             {
@@ -214,10 +249,24 @@ public sealed partial class MainPage : Page
             SetStatus("StatusProcessing");
             var ocrKey = await _services.Secrets.GetAsync("ocr-api-key") ?? string.Empty;
             var llmKey = await _services.Secrets.GetAsync("llm-api-key") ?? string.Empty;
+            if (_settings.OcrAuthScheme != "None" && string.IsNullOrWhiteSpace(ocrKey))
+            {
+                throw new InvalidOperationException(T("OcrKeyRequired"));
+            }
+
+            if (string.IsNullOrWhiteSpace(llmKey))
+            {
+                throw new InvalidOperationException(T("LlmKeyRequired"));
+            }
+
             _pendingJobs.TryGetValue(jobId, out var pendingJob);
-            var jobOcrMode = pendingJob?.OcrModel == "PaddleOCR-VL-1.6"
-                ? "PaddleOcrVl16"
-                : pendingJob is null ? _settings.OcrMode : "PpOcrV6";
+            var jobOcrMode = pendingJob?.OcrModel switch
+            {
+                "PaddleOCR-VL-1.6" => "PaddleOcrVl16",
+                "Custom" => "Custom",
+                null => _settings.OcrMode,
+                _ => "PpOcrV6",
+            };
             var jobLlmModel = pendingJob?.LlmModel ?? _settings.LlmModel;
             var endpoint = jobOcrMode == "PaddleOcrVl16"
                 ? _settings.PaddleOcrVl16Endpoint
@@ -232,14 +281,14 @@ public sealed partial class MainPage : Page
                     ["endpoint"] = endpoint,
                     ["api_key"] = ocrKey,
                     ["auth_scheme"] = _settings.OcrAuthScheme,
-                    ["timeout_seconds"] = _settings.RequestTimeoutSeconds,
+                    ["timeout_seconds"] = AppSettings.DefaultRequestTimeoutSeconds,
                 },
                 ["llm"] = new Dictionary<string, object>
                 {
                     ["base_url"] = _settings.LlmBaseUrl,
                     ["model"] = jobLlmModel,
                     ["api_key"] = llmKey,
-                    ["timeout_seconds"] = _settings.RequestTimeoutSeconds,
+                    ["timeout_seconds"] = AppSettings.DefaultRequestTimeoutSeconds,
                 },
                 ["prompt"] = _settings.LlmPrompt,
                 ["note_template"] = _settings.NoteTemplate,
@@ -366,31 +415,32 @@ public sealed partial class MainPage : Page
         }
     }
 
-    private async void SaveSettings_Click(object sender, RoutedEventArgs e)
+    private async void SaveSettings_Click(object sender, RoutedEventArgs e) =>
+        _ = await SaveSettingsAsync();
+
+    private async Task<bool> SaveSettingsAsync()
     {
         if (_services is null)
         {
-            return;
+            return false;
         }
 
         SaveSettingsButton.IsEnabled = false;
+        BackToCaptureButton.IsEnabled = false;
         try
         {
             if (!ValidateSettingsFields())
             {
-                return;
+                return false;
             }
 
             var candidate = ReadSettings();
             var registration = _services.Hotkey.TryRegister(candidate.Hotkey);
             if (!registration.Success)
             {
-                _hotkeyRegistered = false;
-                _hotkeyErrorKey = registration.ErrorKey;
-                UpdateHotkeyStatus();
                 ShowMessage(T(registration.ErrorKey ?? "InvalidShortcut"), InfoBarSeverity.Error);
                 HotkeyBox.Focus(FocusState.Programmatic);
-                return;
+                return false;
             }
 
             try
@@ -424,19 +474,19 @@ public sealed partial class MainPage : Page
             OcrKeyBox.Password = string.Empty;
             LlmKeyBox.Password = string.Empty;
             await RefreshSecretStatusAsync();
-            _hotkeyRegistered = true;
-            _hotkeyErrorKey = null;
-            UpdateHotkeyStatus();
             SetStatus("StatusReady");
             ShowMessage(T("SettingsSaved"), InfoBarSeverity.Success);
+            return true;
         }
         catch (Exception exception)
         {
             ShowError(exception);
+            return false;
         }
         finally
         {
             SaveSettingsButton.IsEnabled = true;
+            BackToCaptureButton.IsEnabled = true;
         }
     }
 
@@ -498,7 +548,7 @@ public sealed partial class MainPage : Page
                         endpoint,
                         api_key = key,
                         auth_scheme = settings.OcrAuthScheme,
-                        timeout_seconds = settings.RequestTimeoutSeconds,
+                        timeout_seconds = AppSettings.DefaultRequestTimeoutSeconds,
                     },
                 });
             ShowMessage(
@@ -541,7 +591,7 @@ public sealed partial class MainPage : Page
                         base_url = settings.LlmBaseUrl,
                         model = settings.LlmModel,
                         api_key = key,
-                        timeout_seconds = settings.RequestTimeoutSeconds,
+                        timeout_seconds = AppSettings.DefaultRequestTimeoutSeconds,
                     },
                 });
             ShowMessage(
@@ -556,6 +606,9 @@ public sealed partial class MainPage : Page
 
     private void RestoreTemplate_Click(object sender, RoutedEventArgs e) =>
         TemplateBox.Text = AppSettings.DefaultTemplate;
+
+    private void RestorePrompt_Click(object sender, RoutedEventArgs e) =>
+        PromptBox.Text = AppSettings.DefaultPrompt;
 
     private void OpenNote_Click(object sender, RoutedEventArgs e) => OpenPath(NotePathText.Text);
 
@@ -610,38 +663,39 @@ public sealed partial class MainPage : Page
         DiscardButton.IsEnabled = _failedJobId is not null;
     }
 
-    private AppSettings ReadSettings() => new()
+    private AppSettings ReadSettings()
     {
-        NotesRoot = string.IsNullOrWhiteSpace(NotesRootBox.Text) ? null : NotesRootBox.Text,
-        UiLanguage = SelectedTag(LanguageBox),
-        Hotkey = HotkeyBox.Text,
-        OcrMode = SelectedTag(OcrModeBox),
-        OcrBaseUrl = OcrBaseUrlBox.Text,
-        PpOcrV6Endpoint = PpEndpointBox.Text,
-        PaddleOcrVl16Endpoint = VlEndpointBox.Text,
-        OcrAuthScheme = SelectedTag(OcrAuthBox),
-        LlmProvider = SelectedTag(LlmProviderBox),
-        LlmBaseUrl = LlmBaseUrlBox.Text,
-        LlmModel = LlmModelBox.Text,
-        LlmPrompt = PromptBox.Text,
-        NoteTemplate = TemplateBox.Text,
-        RequestTimeoutSeconds = checked((int)TimeoutBox.Value),
-        MaxOcrCharactersForLlm = checked((int)MaxCharactersBox.Value),
-    };
+        if (!TrySplitOcrUrl(OcrBaseUrlBox.Text, out var ocrBaseUrl, out var ocrEndpoint))
+        {
+            throw new InvalidOperationException(T("InvalidOcrUrl"));
+        }
+
+        var ocrMode = SelectedTag(OcrModeBox);
+        return new()
+        {
+            NotesRoot = string.IsNullOrWhiteSpace(NotesRootBox.Text) ? null : NotesRootBox.Text,
+            UiLanguage = SelectedTag(LanguageBox),
+            Hotkey = HotkeyBox.Text,
+            OcrMode = ocrMode,
+            OcrBaseUrl = ocrBaseUrl,
+            PpOcrV6Endpoint = ocrMode == "PaddleOcrVl16" ? _settings.PpOcrV6Endpoint : ocrEndpoint,
+            PaddleOcrVl16Endpoint = ocrMode == "PaddleOcrVl16"
+                ? ocrEndpoint
+                : _settings.PaddleOcrVl16Endpoint,
+            OcrAuthScheme = SelectedTag(OcrAuthBox),
+            LlmBaseUrl = LlmBaseUrlBox.Text,
+            LlmModel = LlmModelBox.Text,
+            LlmPrompt = PromptBox.Text,
+            NoteTemplate = TemplateBox.Text,
+            MaxOcrCharactersForLlm = checked((int)MaxCharactersBox.Value),
+        };
+    }
 
     private bool ValidateSettingsFields()
     {
-        if (!IsHttpUrl(OcrBaseUrlBox.Text))
+        if (!TrySplitOcrUrl(OcrBaseUrlBox.Text, out _, out _))
         {
-            return ShowValidationError("InvalidOcrBaseUrl", OcrBaseUrlBox);
-        }
-
-        var endpointBox = SelectedTag(OcrModeBox) == "PaddleOcrVl16"
-            ? VlEndpointBox
-            : PpEndpointBox;
-        if (string.IsNullOrWhiteSpace(endpointBox.Text))
-        {
-            return ShowValidationError("EndpointRequired", endpointBox);
+            return ShowValidationError("InvalidOcrUrl", OcrBaseUrlBox);
         }
 
         if (!IsHttpUrl(LlmBaseUrlBox.Text))
@@ -659,9 +713,9 @@ public sealed partial class MainPage : Page
             return ShowValidationError("TemplateRequired", TemplateBox);
         }
 
-        if (double.IsNaN(TimeoutBox.Value) || double.IsNaN(MaxCharactersBox.Value))
+        if (double.IsNaN(MaxCharactersBox.Value))
         {
-            return ShowValidationError("SettingsValidationFailed", TimeoutBox);
+            return ShowValidationError("SettingsValidationFailed", MaxCharactersBox);
         }
 
         return true;
@@ -678,6 +732,28 @@ public sealed partial class MainPage : Page
         Uri.TryCreate(value, UriKind.Absolute, out var uri)
         && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
 
+    private static bool TrySplitOcrUrl(string value, out string baseUrl, out string endpoint)
+    {
+        baseUrl = string.Empty;
+        endpoint = string.Empty;
+        if (!Uri.TryCreate(value, UriKind.Absolute, out var uri)
+            || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
+            || string.IsNullOrWhiteSpace(uri.Host)
+            || uri.AbsolutePath == "/"
+            || !string.IsNullOrEmpty(uri.Query)
+            || !string.IsNullOrEmpty(uri.Fragment))
+        {
+            return false;
+        }
+
+        baseUrl = uri.GetLeftPart(UriPartial.Authority);
+        endpoint = uri.AbsolutePath;
+        return true;
+    }
+
+    private static string CombineOcrUrl(string baseUrl, string endpoint) =>
+        $"{baseUrl.TrimEnd('/')}/{endpoint.TrimStart('/')}";
+
     private void PopulateSettings(AppSettings settings)
     {
         _populatingSettings = true;
@@ -687,18 +763,15 @@ public sealed partial class MainPage : Page
             NotesRootBox.Text = settings.NotesRoot ?? string.Empty;
             HotkeyBox.Text = settings.Hotkey;
             SelectTag(OcrModeBox, settings.OcrMode);
-            OcrBaseUrlBox.Text = settings.OcrBaseUrl;
-            PpEndpointBox.Text = settings.PpOcrV6Endpoint;
-            VlEndpointBox.Text = settings.PaddleOcrVl16Endpoint;
-            SelectTag(OcrAuthBox, settings.OcrAuthScheme);
-            SelectTag(LlmProviderBox, settings.LlmProvider);
-            LlmBaseUrlBox.Text = settings.LlmProvider == "DeepSeek"
-                ? "https://api.deepseek.com"
-                : settings.LlmBaseUrl;
+            var customOcr = settings.OcrMode == "Custom";
+            OcrBaseUrlBox.Text = customOcr
+                ? CombineOcrUrl(settings.OcrBaseUrl, settings.PpOcrV6Endpoint)
+                : "https://paddleocr.aistudio-app.com/api/v2/ocr/jobs";
+            SelectTag(OcrAuthBox, customOcr ? settings.OcrAuthScheme : "Bearer");
+            LlmBaseUrlBox.Text = settings.LlmBaseUrl;
             LlmModelBox.Text = settings.LlmModel;
             PromptBox.Text = settings.LlmPrompt;
             TemplateBox.Text = settings.NoteTemplate;
-            TimeoutBox.Value = settings.RequestTimeoutSeconds;
             MaxCharactersBox.Value = settings.MaxOcrCharactersForLlm;
         }
         finally
@@ -716,9 +789,10 @@ public sealed partial class MainPage : Page
         }
 
         var result = _services.Hotkey.TryRegister(gesture);
-        _hotkeyRegistered = result.Success;
-        _hotkeyErrorKey = result.ErrorKey;
-        UpdateHotkeyStatus();
+        if (!result.Success)
+        {
+            ShowMessage(T(result.ErrorKey ?? "InvalidShortcut"), InfoBarSeverity.Error);
+        }
     }
 
     private void Hotkey_Pressed(object? sender, EventArgs e) =>
@@ -727,21 +801,25 @@ public sealed partial class MainPage : Page
     private void UpdateProgress(string? stage)
     {
         var accent = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["AccentTextFillColorPrimaryBrush"];
-        if (stage is "ImageSaved" or "OcrCompleted" or "TextSaved" or "LlmCompleted" or "NoteAppended")
+        if (stage is "Captured" or "ImageSaved" or "OcrCompleted" or "TextSaved" or "LlmCompleted" or "NoteAppended")
         {
             CapturedIcon.Foreground = accent;
+            CaptureProgressBar.Value = Math.Max(CaptureProgressBar.Value, 1);
         }
         if (stage is "OcrCompleted" or "TextSaved" or "LlmCompleted" or "NoteAppended")
         {
             OcrIcon.Foreground = accent;
+            CaptureProgressBar.Value = Math.Max(CaptureProgressBar.Value, 2);
         }
         if (stage is "LlmCompleted" or "NoteAppended")
         {
             SummaryIcon.Foreground = accent;
+            CaptureProgressBar.Value = Math.Max(CaptureProgressBar.Value, 3);
         }
         if (stage == "NoteAppended")
         {
             SavedIcon.Foreground = accent;
+            CaptureProgressBar.Value = 4;
         }
     }
 
@@ -751,6 +829,7 @@ public sealed partial class MainPage : Page
         OcrIcon.ClearValue(ForegroundProperty);
         SummaryIcon.ClearValue(ForegroundProperty);
         SavedIcon.ClearValue(ForegroundProperty);
+        CaptureProgressBar.Value = 0;
     }
 
     private void UpdateElapsed() =>
@@ -779,6 +858,7 @@ public sealed partial class MainPage : Page
             OcrProgressLabel.Text = T("OcrCompleted");
             SummaryProgressLabel.Text = T("Summarized");
             SavedProgressLabel.Text = T("Saved");
+            AutomationProperties.SetName(CaptureProgressBar, T("CaptureProgress"));
             LastResultTitle.Text = T("LastResult");
             if (string.IsNullOrWhiteSpace(ScreenshotPathText.Text)
                 && string.IsNullOrWhiteSpace(OcrPathText.Text)
@@ -804,13 +884,13 @@ public sealed partial class MainPage : Page
             AutomationProperties.SetName(ChooseFolderButton, T("ChooseNotesDirectory"));
             ToolTipService.SetToolTip(ChooseFolderButton, T("ChooseNotesDirectory"));
             GlobalShortcutLabel.Text = T("GlobalShortcut");
+            HotkeyBox.PlaceholderText = T("PressShortcut");
             AutomationProperties.SetName(HotkeyBox, T("GlobalShortcut"));
 
             OcrSectionTitle.Text = T("TextRecognition");
             OcrModeBox.Header = T("Model");
-            OcrBaseUrlBox.Header = T("BaseUrl");
-            PpEndpointBox.Header = T("PpEndpoint");
-            VlEndpointBox.Header = T("VlEndpoint");
+            CustomOcrItem.Content = T("Custom");
+            OcrBaseUrlBox.Header = T("Url");
             OcrAuthBox.Header = T("Authentication");
             TokenAuthItem.Content = T("TokenHeader");
             ApiKeyAuthItem.Content = T("ApiKeyHeader");
@@ -820,30 +900,27 @@ public sealed partial class MainPage : Page
             TestOcrButton.Content = T("TestOcr");
 
             SummaryProviderSectionTitle.Text = T("SummaryProvider");
-            LlmProviderBox.Header = T("Provider");
-            CustomProviderItem.Content = T("CustomProvider");
             LlmBaseUrlBox.Header = T("BaseUrl");
             LlmBaseUrlDescription.Text = T("BaseUrlDescription");
             LlmModelBox.Header = T("ModelId");
             LlmKeyBox.Header = T("ApiKey");
             LlmKeyBox.PlaceholderText = T("KeepSavedKey");
-            TimeoutBox.Header = T("RequestTimeout");
             MaxCharactersBox.Header = T("MaxCharacters");
             TestLlmButton.Content = T("TestLlm");
 
             TemplateSectionTitle.Text = T("TemplateSection");
-            PromptBox.Header = T("SystemPrompt");
-            TemplateBox.Header = T("NoteTemplate");
+            SystemPromptLabel.Text = T("SystemPrompt");
+            NoteTemplateLabel.Text = T("NoteTemplate");
             TemplateVariablesText.Text = T("TemplateVariables");
             PreviewLabel.Text = T("Preview");
             RefreshPreviewButton.Content = T("RefreshPreview");
-            RestoreTemplateButton.Content = T("RestoreDefault");
+            RestorePromptButton.Content = T("RestoreDefaultPrompt");
+            RestoreTemplateButton.Content = T("RestoreDefaultTemplate");
             SaveSettingsButtonText.Text = T("SaveSettings");
             AutomationProperties.SetName(SaveSettingsButton, T("SaveSettings"));
 
             SetStatus(_statusKey);
             UpdateElapsed();
-            UpdateHotkeyStatus();
             UpdateSecretStatus();
             MessageBar.IsOpen = false;
         }
@@ -857,16 +934,6 @@ public sealed partial class MainPage : Page
     {
         _statusKey = key;
         StatusText.Text = T(key);
-    }
-
-    private void UpdateHotkeyStatus()
-    {
-        HotkeyStatusText.Text = _hotkeyRegistered switch
-        {
-            true => T("Registered"),
-            false => _hotkeyErrorKey is null ? T("NotRegistered") : T(_hotkeyErrorKey),
-            null => T("NotRegistered"),
-        };
     }
 
     private void UpdateSecretStatus()
@@ -921,8 +988,41 @@ public sealed partial class MainPage : Page
         MessageBar.IsOpen = true;
     }
 
-    private string SelectedOcrDisplayName() =>
-        _settings.OcrMode == "PaddleOcrVl16" ? "PaddleOCR-VL-1.6" : "PP-OCRv6";
+    private string SelectedOcrDisplayName() => _settings.OcrMode switch
+    {
+        "PaddleOcrVl16" => "PaddleOCR-VL-1.6",
+        "Custom" => "Custom",
+        _ => "PP-OCRv6",
+    };
+
+    private static void AddModifierIfDown(List<string> modifiers, VirtualKey key, string label)
+    {
+        if (IsKeyDown(key))
+        {
+            modifiers.Add(label);
+        }
+    }
+
+    private static bool IsKeyDown(VirtualKey key) =>
+        (InputKeyboardSource.GetKeyStateForCurrentThread(key) & CoreVirtualKeyStates.Down) != 0;
+
+    private static string? FormatShortcutKey(VirtualKey key)
+    {
+        var value = (int)key;
+        if (value is >= (int)VirtualKey.A and <= (int)VirtualKey.Z)
+        {
+            return ((char)value).ToString();
+        }
+
+        if (value is >= (int)VirtualKey.Number0 and <= (int)VirtualKey.Number9)
+        {
+            return ((char)value).ToString();
+        }
+
+        return value is >= (int)VirtualKey.F1 and <= (int)VirtualKey.F24
+            ? key.ToString()
+            : null;
+    }
 
     private static string SelectedTag(ComboBox box) =>
         (box.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? string.Empty;

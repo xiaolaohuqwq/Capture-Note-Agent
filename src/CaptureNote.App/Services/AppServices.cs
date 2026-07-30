@@ -11,5 +11,5 @@ public sealed record AppServices(
     ISecretStore Secrets,
     IGlobalHotkeyService Hotkey,
     nint WindowHandle,
-    Action HideWindow,
+    Action MinimizeWindow,
     Action ShowWindow);

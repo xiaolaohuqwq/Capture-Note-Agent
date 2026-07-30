@@ -1,9 +1,6 @@
-plan.md
 .env
 .env.*
 !.env.example
-sample1.py
-sample2.py
 .vs/
 **/bin/
 **/obj/
@@ -29,5 +26,3 @@ jobs/
 logs/
 images/
 texts/
-*.png
-!src/CaptureNote.App/Assets/*.png

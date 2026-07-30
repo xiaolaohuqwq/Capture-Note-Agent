@@ -56,19 +56,32 @@ public sealed partial class MainWindow : Window
             new WindowsCredentialManagerSecretStore(),
             _hotkey,
             handle,
-            AppWindow.Hide,
+            MinimizeForCapture,
             ShowAndActivate);
         if (RootFrame.Content is MainPage page)
         {
             await page.InitializeAsync(services);
         }
-
     }
 
     public void ShowAndActivate()
     {
+        if (AppWindow.Presenter is OverlappedPresenter presenter
+            && presenter.State == OverlappedPresenterState.Minimized)
+        {
+            presenter.Restore();
+        }
+
         AppWindow.Show();
         Activate();
+    }
+
+    private void MinimizeForCapture()
+    {
+        if (AppWindow.Presenter is OverlappedPresenter presenter)
+        {
+            presenter.Minimize();
+        }
     }
 
     public async void ExitAsync()

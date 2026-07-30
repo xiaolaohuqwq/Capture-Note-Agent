@@ -9,24 +9,13 @@
     mc:Ignorable="d">
 
     <Grid>
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
-        </Grid.RowDefinitions>
-
-        <InfoBar
-            x:Name="MessageBar"
-            Grid.Row="0"
-            IsClosable="True"
-            IsOpen="False" />
-
-        <Grid Grid.Row="1">
+        <Grid>
                 <ScrollViewer x:Name="CaptureView" SizeChanged="ContentView_SizeChanged">
                     <Grid
                         x:Name="CaptureLayout"
                         MaxWidth="1100"
                         Padding="24,24,24,40"
-                        HorizontalAlignment="Left">
+                        HorizontalAlignment="Center">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
@@ -75,29 +64,43 @@
                             </StackPanel>
                         </Grid>
 
-                        <Grid Grid.Row="1" Margin="0,30,0,0" ColumnSpacing="8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Spacing="6">
-                                <FontIcon x:Name="CapturedIcon" Glyph="&#xE73E;" />
-                                <TextBlock x:Name="CapturedLabel" HorizontalAlignment="Center" TextWrapping="Wrap" />
-                            </StackPanel>
-                            <StackPanel Grid.Column="1" Spacing="6">
-                                <FontIcon x:Name="OcrIcon" Glyph="&#xE8D2;" />
-                                <TextBlock x:Name="OcrProgressLabel" HorizontalAlignment="Center" TextWrapping="Wrap" />
-                            </StackPanel>
-                            <StackPanel Grid.Column="2" Spacing="6">
-                                <FontIcon x:Name="SummaryIcon" Glyph="&#xE8BD;" />
-                                <TextBlock x:Name="SummaryProgressLabel" HorizontalAlignment="Center" TextWrapping="Wrap" />
-                            </StackPanel>
-                            <StackPanel Grid.Column="3" Spacing="6">
-                                <FontIcon x:Name="SavedIcon" Glyph="&#xE74E;" />
-                                <TextBlock x:Name="SavedProgressLabel" HorizontalAlignment="Center" TextWrapping="Wrap" />
-                            </StackPanel>
+                        <Grid Grid.Row="1" Margin="0,30,0,0">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Spacing="6">
+                                    <FontIcon x:Name="CapturedIcon" Glyph="&#xE73E;" />
+                                    <TextBlock x:Name="CapturedLabel" HorizontalAlignment="Center" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Spacing="6">
+                                    <FontIcon x:Name="OcrIcon" Glyph="&#xE8D2;" />
+                                    <TextBlock x:Name="OcrProgressLabel" HorizontalAlignment="Center" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="2" Spacing="6">
+                                    <FontIcon x:Name="SummaryIcon" Glyph="&#xE8BD;" />
+                                    <TextBlock x:Name="SummaryProgressLabel" HorizontalAlignment="Center" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="3" Spacing="6">
+                                    <FontIcon x:Name="SavedIcon" Glyph="&#xE74E;" />
+                                    <TextBlock x:Name="SavedProgressLabel" HorizontalAlignment="Center" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Grid>
+                            <ProgressBar
+                                x:Name="CaptureProgressBar"
+                                Grid.Row="1"
+                                Height="3"
+                                Margin="0,14,0,0"
+                                Maximum="4"
+                                Minimum="0"
+                                Value="0" />
                         </Grid>
 
                         <Rectangle Grid.Row="2" Height="1" Margin="0,28,0,24" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
@@ -226,8 +229,10 @@
                                 </ComboBox>
                                 <StackPanel Grid.Column="1" Spacing="6">
                                     <TextBlock x:Name="GlobalShortcutLabel" />
-                                    <TextBox x:Name="HotkeyBox" PlaceholderText="Ctrl+Alt+S" />
-                                    <TextBlock x:Name="HotkeyStatusText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                                    <TextBox
+                                        x:Name="HotkeyBox"
+                                        IsReadOnly="True"
+                                        KeyDown="HotkeyBox_KeyDown" />
                                 </StackPanel>
                                 </Grid>
                                 <TextBlock x:Name="NotesRootLabel" />
@@ -263,6 +268,7 @@
                                 <ComboBox x:Name="OcrModeBox" SelectedIndex="0" SelectionChanged="OcrModeBox_SelectionChanged">
                                     <ComboBoxItem Content="PP-OCRv6" Tag="PpOcrV6" />
                                     <ComboBoxItem Content="PaddleOCR-VL-1.6" Tag="PaddleOcrVl16" />
+                                    <ComboBoxItem x:Name="CustomOcrItem" Tag="Custom" />
                                 </ComboBox>
                                 <ComboBox x:Name="OcrAuthBox" Grid.Column="1" SelectedIndex="0" SelectionChanged="OcrAuthBox_SelectionChanged">
                                     <ComboBoxItem x:Name="BearerAuthItem" Content="Authorization: Bearer" Tag="Bearer" />
@@ -272,8 +278,6 @@
                                 </ComboBox>
                             </Grid>
                             <TextBox x:Name="OcrBaseUrlBox" />
-                            <TextBox x:Name="PpEndpointBox" />
-                            <TextBox x:Name="VlEndpointBox" />
                             <StackPanel x:Name="OcrCredentialPanel" Spacing="6">
                                 <PasswordBox x:Name="OcrKeyBox" PasswordRevealMode="Peek" />
                                 <TextBlock x:Name="OcrKeyStatusText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
@@ -296,38 +300,73 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
-                                <ComboBox x:Name="LlmProviderBox" SelectedIndex="0" SelectionChanged="LlmProviderBox_SelectionChanged">
-                                    <ComboBoxItem Content="DeepSeek" Tag="DeepSeek" />
-                                    <ComboBoxItem x:Name="CustomProviderItem" Tag="Custom" />
-                                </ComboBox>
+                                <TextBox x:Name="LlmBaseUrlBox" />
                                 <TextBox x:Name="LlmModelBox" Grid.Column="1" />
                             </Grid>
-                            <TextBox x:Name="LlmBaseUrlBox" />
                             <TextBlock x:Name="LlmBaseUrlDescription" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
                             <PasswordBox x:Name="LlmKeyBox" PasswordRevealMode="Peek" />
                             <TextBlock x:Name="LlmKeyStatusText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                            <Grid ColumnSpacing="16">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <NumberBox x:Name="TimeoutBox" Minimum="5" Maximum="300" SpinButtonPlacementMode="Compact" />
-                                <NumberBox x:Name="MaxCharactersBox" Grid.Column="1" Minimum="100" Maximum="2000000" SpinButtonPlacementMode="Compact" />
-                            </Grid>
+                            <NumberBox x:Name="MaxCharactersBox" Minimum="100" Maximum="2000000" SpinButtonPlacementMode="Compact" />
                         </StackPanel>
 
                         <Rectangle Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
 
                         <StackPanel Spacing="10">
                             <TextBlock x:Name="TemplateSectionTitle" FontSize="18" FontWeight="SemiBold" />
-                            <TextBox x:Name="PromptBox" AcceptsReturn="True" MinHeight="120" TextWrapping="Wrap" />
-                            <TextBox x:Name="TemplateBox" AcceptsReturn="True" MinHeight="180" TextWrapping="Wrap" />
+                            <Grid RowSpacing="6">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="SystemPromptLabel" VerticalAlignment="Center" />
+                                    <Button
+                                        x:Name="RestorePromptButton"
+                                        Grid.Column="1"
+                                        Click="RestorePrompt_Click" />
+                                </Grid>
+                                <TextBox
+                                    x:Name="PromptBox"
+                                    Grid.Row="1"
+                                    AcceptsReturn="True"
+                                    MinHeight="120"
+                                    TextWrapping="Wrap" />
+                            </Grid>
+                            <Grid RowSpacing="6">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="NoteTemplateLabel" VerticalAlignment="Center" />
+                                    <Button
+                                        x:Name="RestoreTemplateButton"
+                                        Grid.Column="1"
+                                        Click="RestoreTemplate_Click" />
+                                </Grid>
+                                <TextBox
+                                    x:Name="TemplateBox"
+                                    Grid.Row="1"
+                                    AcceptsReturn="True"
+                                    MinHeight="180"
+                                    TextWrapping="Wrap" />
+                            </Grid>
                             <TextBlock x:Name="TemplateVariablesText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
-                            <TextBlock x:Name="PreviewLabel" FontWeight="SemiBold" />
-                            <TextBlock x:Name="TemplatePreviewText" TextWrapping="Wrap" />
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                <Button x:Name="RefreshPreviewButton" Click="PreviewTemplate_Click" />
-                                <Button x:Name="RestoreTemplateButton" Click="RestoreTemplate_Click" />
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="PreviewLabel" FontWeight="SemiBold" />
+                                <TextBlock x:Name="TemplatePreviewText" TextWrapping="Wrap" />
+                                <Button
+                                    x:Name="RefreshPreviewButton"
+                                    HorizontalAlignment="Left"
+                                    Click="PreviewTemplate_Click" />
                             </StackPanel>
                         </StackPanel>
 
@@ -335,5 +374,14 @@
                     </ScrollViewer>
                 </Grid>
         </Grid>
+
+        <InfoBar
+            x:Name="MessageBar"
+            MaxWidth="900"
+            Margin="24,0,24,24"
+            HorizontalAlignment="Stretch"
+            VerticalAlignment="Bottom"
+            IsClosable="True"
+            IsOpen="False" />
     </Grid>
 </Page>

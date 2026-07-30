@@ -1,7 +1,11 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Reflection;
 using System.Runtime.InteropServices;
+
+[assembly: AssemblyTitle("CaptureNoteAgent")]
+[assembly: AssemblyProduct("CaptureNoteAgent")]
 
 internal static class Program
 {
@@ -13,11 +17,11 @@ internal static class Program
         var launcherPath = Process.GetCurrentProcess().MainModule.FileName;
         var launcherDirectory = Path.GetDirectoryName(launcherPath);
         var appDirectory = Path.Combine(launcherDirectory, "app");
-        var appPath = Path.Combine(appDirectory, "CaptureNote.App.exe");
+        var appPath = Path.Combine(appDirectory, "CaptureNoteAgent.App.exe");
 
         if (!File.Exists(appPath))
         {
-            ShowError("CaptureNote files are incomplete. Keep CaptureNote.exe next to the app folder.");
+            ShowError("CaptureNoteAgent files are incomplete. Keep CaptureNoteAgent.exe next to the app folder.");
             return 2;
         }
 
@@ -33,14 +37,14 @@ internal static class Program
         }
         catch (Exception exception)
         {
-            ShowError("CaptureNote could not be started.\n\n" + exception.Message);
+            ShowError("CaptureNoteAgent could not be started.\n\n" + exception.Message);
             return 1;
         }
     }
 
     private static void ShowError(string message)
     {
-        MessageBox(IntPtr.Zero, message, "CaptureNote", ErrorIcon);
+        MessageBox(IntPtr.Zero, message, "CaptureNoteAgent", ErrorIcon);
     }
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
