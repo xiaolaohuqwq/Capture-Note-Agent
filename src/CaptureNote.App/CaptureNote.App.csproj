@@ -59,4 +59,21 @@
     <PublishReadyToRun Condition="'$(Configuration)' != 'Debug'">True</PublishReadyToRun>
     <PublishTrimmed>False</PublishTrimmed>
   </PropertyGroup>
+
+  <Target Name="IncludeGeneratedXamlInPublish"
+          AfterTargets="ComputeFilesToPublish"
+          DependsOnTargets="CopyGeneratedXaml">
+    <ItemGroup>
+      <ResolvedFileToPublish Include="@(GeneratedXamlDest)">
+        <RelativePath>%(Filename)%(Extension)</RelativePath>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
+
+  <Target Name="CreateUnpackagedResourceIndex" AfterTargets="Publish">
+    <Copy SourceFiles="$(PublishDir)Microsoft.UI.Xaml.Controls.pri"
+          DestinationFiles="$(PublishDir)resources.pri"
+          SkipUnchangedFiles="true" />
+  </Target>
 </Project>

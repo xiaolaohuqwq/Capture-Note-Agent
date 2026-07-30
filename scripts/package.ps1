@@ -15,6 +15,7 @@ $portableAppDirectory = Join-Path $portableDirectory "app"
 $portableLauncher = Join-Path $portableDirectory "CaptureNoteAgent.exe"
 $portableExecutable = Join-Path $portableAppDirectory "CaptureNoteAgent.App.exe"
 $portableWorkerExecutable = Join-Path $portableAppDirectory "worker\capturenote-worker.exe"
+$portableResourceIndex = Join-Path $portableAppDirectory "resources.pri"
 $portableArchive = Join-Path $repositoryRoot "artifacts\CaptureNoteAgent-portable-win-x64.zip"
 
 function Assert-LastExitCode([string]$Step) {
@@ -101,6 +102,14 @@ try {
     }
     if (-not (Test-Path -LiteralPath $portableWorkerExecutable -PathType Leaf)) {
         throw "Portable app output does not contain the bundled worker executable."
+    }
+    if (-not (Test-Path -LiteralPath $portableResourceIndex -PathType Leaf)) {
+        throw "Portable app output does not contain the unpackaged WinUI resource index."
+    }
+    foreach ($xamlResource in @("App.xbf", "MainPage.xbf", "MainWindow.xbf")) {
+        if (-not (Test-Path -LiteralPath (Join-Path $portableAppDirectory $xamlResource) -PathType Leaf)) {
+            throw "Portable app output does not contain $xamlResource."
+        }
     }
 
     $retainedCultures = @("en-us", "zh-cn")

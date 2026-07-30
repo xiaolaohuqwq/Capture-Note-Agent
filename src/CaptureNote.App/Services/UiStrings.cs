@@ -7,7 +7,7 @@ internal static class UiStrings
         {
             ["NavigationCapture"] = "截图",
             ["NavigationSettings"] = "设置",
-            ["CaptureTitle"] = "截图笔记Agent",
+            ["CaptureTitle"] = "截图笔记 Agent",
             ["SettingsTitle"] = "设置",
             ["Capture"] = "截图",
             ["CancelCapture"] = "取消截图",

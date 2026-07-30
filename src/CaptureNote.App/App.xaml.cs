@@ -12,6 +12,26 @@ public partial class App : Application
     public App()
     {
         InitializeComponent();
+        UnhandledException += (_, eventArgs) => TryWriteCrashLog(eventArgs.Exception);
+    }
+
+    private static void TryWriteCrashLog(Exception exception)
+    {
+        try
+        {
+            var logDirectory = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "CaptureNote",
+                "logs");
+            Directory.CreateDirectory(logDirectory);
+            File.AppendAllText(
+                Path.Combine(logDirectory, "startup-crash.log"),
+                $"{DateTimeOffset.Now:O}{Environment.NewLine}{exception}{Environment.NewLine}{Environment.NewLine}");
+        }
+        catch
+        {
+            // Preserve the original unhandled exception if diagnostics cannot be written.
+        }
     }
 
     protected override async void OnLaunched(LaunchActivatedEventArgs args)
