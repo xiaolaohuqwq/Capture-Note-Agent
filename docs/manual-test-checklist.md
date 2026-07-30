@@ -10,10 +10,10 @@ Record the Windows build, display layout/scaling, provider contract, and result 
 - [ ] Canceling selection creates no artifact and does not treat old clipboard content as a capture.
 - [ ] Capture works on every monitor and at the real 100%, 150%, and 200% DPI configurations.
 - [ ] CaptureNote never clears or replaces prior clipboard content.
-- [ ] Default hotkey works while the window is hidden and unregisters on explicit exit.
+- [ ] Default hotkey works while the app is running and unregisters when the window closes.
 - [ ] A conflicting replacement hotkey reports the conflict and retains the previous registration.
-- [ ] Tray Open, Capture, and Exit work; window close hides instead of exiting.
-- [ ] A second app instance activates the existing instance without creating another tray icon/hotkey.
+- [ ] Closing the window exits both the app and its bundled worker.
+- [ ] A second app instance activates the existing instance without creating another window or hotkey.
 - [ ] FolderPicker selects and creates a notes path containing spaces and Chinese characters.
 
 ## Provider and pipeline acceptance
@@ -32,7 +32,7 @@ Record the Windows build, display layout/scaling, provider contract, and result 
 ## UI and portable release
 
 - [ ] Fresh launch with no settings presents a clear setup path.
-- [ ] The interface has no tab control; left navigation switches between Capture and Settings without overlapping content.
+- [ ] The interface has no tab control; the Settings command and Back button switch views without overlapping content.
 - [ ] Simplified Chinese and English are the only language choices, switch immediately, and persist after restart.
 - [ ] Keyboard navigation, screen-reader labels, visible focus, light/dark/high-contrast themes, and text wrapping are usable.
 - [ ] UI remains usable without overlap at 100%, 150%, and 200% scaling.

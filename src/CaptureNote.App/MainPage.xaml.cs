@@ -92,8 +92,6 @@ public sealed partial class MainPage : Page
         }
     }
 
-    public Task StartCaptureFromTrayAsync() => StartCaptureAsync(restoreWindow: false);
-
     private async void CaptureButton_Click(object sender, RoutedEventArgs e) =>
         await StartCaptureAsync(restoreWindow: true);
 
@@ -590,7 +588,7 @@ public sealed partial class MainPage : Page
     }
 
     private void Hotkey_Pressed(object? sender, EventArgs e) =>
-        DispatcherQueue.TryEnqueue(async () => await StartCaptureAsync(restoreWindow: false));
+        DispatcherQueue.TryEnqueue(async () => await StartCaptureAsync(restoreWindow: true));
 
     private void UpdateProgress(string? stage)
     {

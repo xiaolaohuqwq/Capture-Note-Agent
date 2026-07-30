@@ -1,3 +1,4 @@
+using CaptureNote_App.Platform.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.Windows.AppLifecycle;
 
@@ -19,15 +20,17 @@ public partial class App : Application
         _instance = AppInstance.FindOrRegisterForKey("CaptureNote.Main");
         if (!_instance.IsCurrent)
         {
+            var primaryProcessId = unchecked((uint)_instance.ProcessId);
             await _instance.RedirectActivationToAsync(current.GetActivatedEventArgs());
+            ExistingWindowActivator.TryActivate(primaryProcessId);
             Exit();
             return;
         }
 
         _window = new MainWindow();
-        _window.Activate();
-        await _window.InitializePlatformAsync();
         _instance.Activated += (_, _) =>
             _window.DispatcherQueue.TryEnqueue(_window.ShowAndActivate);
+        _window.Activate();
+        await _window.InitializePlatformAsync();
     }
 }

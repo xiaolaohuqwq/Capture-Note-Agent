@@ -2,7 +2,6 @@ using CaptureNote.Host.Worker;
 using CaptureNote_App.Platform.Hotkeys;
 using CaptureNote_App.Platform.ScreenCapture;
 using CaptureNote_App.Platform.Secrets;
-using CaptureNote_App.Platform.Tray;
 using CaptureNote_App.Services;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -15,7 +14,6 @@ public sealed partial class MainWindow : Window
 {
     private JsonlWorkerClient? _worker;
     private GlobalHotkeyService? _hotkey;
-    private TrayIconService? _tray;
     private bool _isExiting;
 
     public MainWindow()
@@ -65,18 +63,6 @@ public sealed partial class MainWindow : Window
             await page.InitializeAsync(services);
         }
 
-        var iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico");
-        _tray = new TrayIconService(handle, iconPath);
-        _tray.OpenRequested += (_, _) => DispatcherQueue.TryEnqueue(ShowAndActivate);
-        _tray.CaptureRequested += (_, _) => DispatcherQueue.TryEnqueue(
-            async () =>
-            {
-                if (RootFrame.Content is MainPage currentPage)
-                {
-                    await currentPage.StartCaptureFromTrayAsync();
-                }
-            });
-        _tray.ExitRequested += (_, _) => DispatcherQueue.TryEnqueue(ExitAsync);
     }
 
     public void ShowAndActivate()
@@ -93,8 +79,6 @@ public sealed partial class MainWindow : Window
         }
 
         _isExiting = true;
-        _tray?.Dispose();
-        _tray = null;
         _hotkey?.Dispose();
         _hotkey = null;
         if (_worker is not null)
@@ -112,7 +96,7 @@ public sealed partial class MainWindow : Window
         if (!_isExiting)
         {
             args.Cancel = true;
-            sender.Hide();
+            ExitAsync();
         }
     }
 

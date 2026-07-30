@@ -85,9 +85,6 @@ internal static class UiStrings
             ["OcrTestSucceeded"] = "OCR 测试成功，用时 {0} 毫秒，共 {1} 个字符。",
             ["LlmTestSucceeded"] = "LLM 测试成功，用时 {0} 毫秒，共 {1} 个字符。",
             ["PendingRetry"] = "发现一个可以重试的未完成截图。",
-            ["TrayOpen"] = "打开",
-            ["TrayCapture"] = "截图",
-            ["TrayExit"] = "退出",
         };
 
     private static readonly IReadOnlyDictionary<string, string> English =
@@ -173,9 +170,6 @@ internal static class UiStrings
             ["OcrTestSucceeded"] = "OCR test succeeded in {0} ms ({1} characters).",
             ["LlmTestSucceeded"] = "LLM test succeeded in {0} ms ({1} characters).",
             ["PendingRetry"] = "An incomplete capture can be retried.",
-            ["TrayOpen"] = "Open",
-            ["TrayCapture"] = "Capture",
-            ["TrayExit"] = "Exit",
         };
 
     public static string CurrentLanguage { get; private set; } = "zh-CN";

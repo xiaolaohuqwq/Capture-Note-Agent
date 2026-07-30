@@ -1,6 +1,6 @@
 # Architecture
 
-CaptureNote uses a small versioned JSONL boundary. The portable C# app owns WinUI, `ms-screenclip:`, clipboard bitmap ownership, global hotkeys, tray lifecycle, Windows Credential Manager, and worker supervision. The Python worker owns path allocation, settings, provider HTTP calls, note rendering/appending, and metadata-only recovery manifests.
+CaptureNote uses a small versioned JSONL boundary. The portable C# app owns WinUI, `ms-screenclip:`, clipboard bitmap ownership, global hotkeys, Windows Credential Manager, and worker supervision. The Python worker owns path allocation, settings, provider HTTP calls, note rendering/appending, and metadata-only recovery manifests.
 
 The primary release is an unpackaged, self-contained x64 directory distributed as a ZIP. This avoids requiring users to trust a development certificate. Windows Credential Manager replaces package-identity-dependent `PasswordVault`; credentials remain protected by the current Windows user account. A self-signed MSIX remains an explicit development-only build option.
 
