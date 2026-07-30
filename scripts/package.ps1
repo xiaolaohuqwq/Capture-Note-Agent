@@ -106,6 +106,23 @@ try {
         throw "Portable app output does not contain the bundled worker executable."
     }
 
+    $retainedCultures = @("en-us", "zh-cn")
+    Get-ChildItem -LiteralPath $portableDirectory -Directory |
+        Where-Object {
+            $_.Name -match '^[a-z]{2,3}(?:-[A-Za-z0-9]+)+$' -and
+            $_.Name.ToLowerInvariant() -notin $retainedCultures
+        } |
+        ForEach-Object {
+            $resolvedCultureDirectory = [System.IO.Path]::GetFullPath($_.FullName)
+            if (-not $resolvedCultureDirectory.StartsWith(
+                $resolvedPortable + '\',
+                [System.StringComparison]::OrdinalIgnoreCase)) {
+                throw "Culture resource directory must remain inside the portable output."
+            }
+
+            Remove-Item -LiteralPath $resolvedCultureDirectory -Recurse -Force
+        }
+
     Compress-Archive `
         -Path (Join-Path $portableDirectory "*") `
         -DestinationPath $portableArchive `
