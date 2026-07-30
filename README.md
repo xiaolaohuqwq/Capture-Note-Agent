@@ -87,6 +87,8 @@ artifacts/CaptureNoteAgent-portable-win-x64.zip
 
 本项目使用 WinUI 3、Windows App SDK、.NET、Python、HTTPX、Pydantic 和 PyInstaller 等开源工具和框架构建。
 
+本项目使用 gpt-5.6 辅助开发，尽可能 Vibecode cleanup，酌情评价。
+
 ## License
 
 [MIT](https://choosealicense.com/licenses/mit/)
