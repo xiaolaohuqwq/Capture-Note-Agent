@@ -33,7 +33,10 @@ Record the Windows build, display layout/scaling, provider contract, and result 
 
 - [ ] Fresh launch with no settings presents a clear setup path.
 - [ ] The interface has no tab control; the Settings command and Back button switch views without overlapping content.
+- [ ] Settings keeps Back, page title, and Save settings visible above the independently scrolling form.
+- [ ] OCR model and authentication choices show only fields that apply to the current selection.
 - [ ] Simplified Chinese and English are the only language choices, switch immediately, and persist after restart.
+- [ ] Validation warnings and operational errors use the selected interface language without leaking raw messages from another language.
 - [ ] Keyboard navigation, screen-reader labels, visible focus, light/dark/high-contrast themes, and text wrapping are usable.
 - [ ] UI remains usable without overlap at 100%, 150%, and 200% scaling.
 - [ ] Windows Credential Manager persists both keys across an app restart.

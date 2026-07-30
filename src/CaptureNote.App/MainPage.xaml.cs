@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Text.Json;
 using CaptureNote.Host.Protocol;
@@ -24,7 +25,8 @@ public sealed partial class MainPage : Page
     private string _statusKey = "StatusStarting";
     private bool _applyingLanguage;
     private bool? _hotkeyRegistered;
-    private string? _hotkeyError;
+    private string? _hotkeyErrorKey;
+    private bool _populatingSettings;
     private bool _ocrKeyConfigured;
     private bool _llmKeyConfigured;
 
@@ -34,6 +36,7 @@ public sealed partial class MainPage : Page
         _elapsedTimer.Tick += (_, _) => UpdateElapsed();
         SelectTag(LanguageBox, "zh-CN");
         ApplyLanguage("zh-CN");
+        UpdateConditionalSettings();
     }
 
     public async Task InitializeAsync(AppServices services)
@@ -52,7 +55,7 @@ public sealed partial class MainPage : Page
         }
         catch (Exception exception)
         {
-            ShowMessage(UiStrings.Format("WorkerStartFailed", exception.Message), InfoBarSeverity.Error);
+            ShowMessage(UiStrings.Format("WorkerStartFailed", LocalizeException(exception)), InfoBarSeverity.Error);
             SetStatus("StatusWorkerUnavailable");
         }
     }
@@ -61,7 +64,7 @@ public sealed partial class MainPage : Page
     {
         CaptureView.Visibility = Visibility.Collapsed;
         SettingsView.Visibility = Visibility.Visible;
-        SettingsView.ChangeView(null, 0, null, true);
+        SettingsScrollViewer.ChangeView(null, 0, null, true);
         BackToCaptureButton.Focus(FocusState.Programmatic);
     }
 
@@ -80,7 +83,9 @@ public sealed partial class MainPage : Page
         }
         else if (ReferenceEquals(sender, SettingsView))
         {
-            SettingsLayout.Width = Math.Min(760, e.NewSize.Width);
+            var width = Math.Min(900, e.NewSize.Width);
+            SettingsHeader.Width = width;
+            SettingsLayout.Width = width;
         }
     }
 
@@ -90,6 +95,53 @@ public sealed partial class MainPage : Page
         {
             ApplyLanguage(SelectedTag(LanguageBox));
         }
+    }
+
+    private void OcrModeBox_SelectionChanged(object sender, SelectionChangedEventArgs e) =>
+        UpdateConditionalSettings();
+
+    private void OcrAuthBox_SelectionChanged(object sender, SelectionChangedEventArgs e) =>
+        UpdateConditionalSettings();
+
+    private void LlmProviderBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_populatingSettings
+            && LlmBaseUrlBox is not null
+            && SelectedTag(LlmProviderBox) == "DeepSeek")
+        {
+            LlmBaseUrlBox.Text = "https://api.deepseek.com";
+            if (string.IsNullOrWhiteSpace(LlmModelBox.Text))
+            {
+                LlmModelBox.Text = "deepseek-chat";
+            }
+        }
+
+        UpdateConditionalSettings();
+    }
+
+    private void UpdateConditionalSettings()
+    {
+        if (PpEndpointBox is null
+            || VlEndpointBox is null
+            || OcrCredentialPanel is null
+            || LlmBaseUrlBox is null
+            || LlmBaseUrlDescription is null)
+        {
+            return;
+        }
+
+        var usesPpOcr = SelectedTag(OcrModeBox) != "PaddleOcrVl16";
+        PpEndpointBox.Visibility = usesPpOcr ? Visibility.Visible : Visibility.Collapsed;
+        VlEndpointBox.Visibility = usesPpOcr ? Visibility.Collapsed : Visibility.Visible;
+        OcrCredentialPanel.Visibility = SelectedTag(OcrAuthBox) == "None"
+            ? Visibility.Collapsed
+            : Visibility.Visible;
+
+        var usesDeepSeek = SelectedTag(LlmProviderBox) == "DeepSeek";
+        LlmBaseUrlBox.IsReadOnly = usesDeepSeek;
+        LlmBaseUrlDescription.Visibility = usesDeepSeek
+            ? Visibility.Collapsed
+            : Visibility.Visible;
     }
 
     private async void CaptureButton_Click(object sender, RoutedEventArgs e) =>
@@ -237,7 +289,7 @@ public sealed partial class MainPage : Page
             SetStatus("StatusFailed");
             RetryButton.IsEnabled = _failedJobId is not null;
             DiscardButton.IsEnabled = _failedJobId is not null;
-            ShowMessage(exception.Message, InfoBarSeverity.Error);
+            ShowError(exception);
             await RefreshPendingJobsAsync(showNotification: false);
         }
         finally
@@ -286,7 +338,7 @@ public sealed partial class MainPage : Page
         }
         catch (Exception exception)
         {
-            ShowMessage(exception.Message, InfoBarSeverity.Error);
+            ShowError(exception);
         }
     }
 
@@ -297,13 +349,20 @@ public sealed partial class MainPage : Page
             return;
         }
 
-        var picker = new FolderPicker();
-        picker.FileTypeFilter.Add("*");
-        InitializeWithWindow.Initialize(picker, _services.WindowHandle);
-        var folder = await picker.PickSingleFolderAsync();
-        if (folder is not null)
+        try
         {
-            NotesRootBox.Text = folder.Path;
+            var picker = new FolderPicker();
+            picker.FileTypeFilter.Add("*");
+            InitializeWithWindow.Initialize(picker, _services.WindowHandle);
+            var folder = await picker.PickSingleFolderAsync();
+            if (folder is not null)
+            {
+                NotesRootBox.Text = folder.Path;
+            }
+        }
+        catch (Exception exception)
+        {
+            ShowError(exception);
         }
     }
 
@@ -314,13 +373,24 @@ public sealed partial class MainPage : Page
             return;
         }
 
+        SaveSettingsButton.IsEnabled = false;
         try
         {
+            if (!ValidateSettingsFields())
+            {
+                return;
+            }
+
             var candidate = ReadSettings();
             var registration = _services.Hotkey.TryRegister(candidate.Hotkey);
             if (!registration.Success)
             {
-                throw new InvalidOperationException(registration.Error);
+                _hotkeyRegistered = false;
+                _hotkeyErrorKey = registration.ErrorKey;
+                UpdateHotkeyStatus();
+                ShowMessage(T(registration.ErrorKey ?? "InvalidShortcut"), InfoBarSeverity.Error);
+                HotkeyBox.Focus(FocusState.Programmatic);
+                return;
             }
 
             try
@@ -355,14 +425,18 @@ public sealed partial class MainPage : Page
             LlmKeyBox.Password = string.Empty;
             await RefreshSecretStatusAsync();
             _hotkeyRegistered = true;
-            _hotkeyError = null;
+            _hotkeyErrorKey = null;
             UpdateHotkeyStatus();
             SetStatus("StatusReady");
             ShowMessage(T("SettingsSaved"), InfoBarSeverity.Success);
         }
         catch (Exception exception)
         {
-            ShowMessage(exception.Message, InfoBarSeverity.Error);
+            ShowError(exception);
+        }
+        finally
+        {
+            SaveSettingsButton.IsEnabled = true;
         }
     }
 
@@ -382,7 +456,7 @@ public sealed partial class MainPage : Page
         }
         catch (Exception exception)
         {
-            ShowMessage(exception.Message, InfoBarSeverity.Error);
+            ShowError(exception);
         }
     }
 
@@ -433,7 +507,7 @@ public sealed partial class MainPage : Page
         }
         catch (Exception exception)
         {
-            ShowMessage(exception.Message, InfoBarSeverity.Error);
+            ShowError(exception);
         }
         finally
         {
@@ -476,7 +550,7 @@ public sealed partial class MainPage : Page
         }
         catch (Exception exception)
         {
-            ShowMessage(exception.Message, InfoBarSeverity.Error);
+            ShowError(exception);
         }
     }
 
@@ -555,23 +629,83 @@ public sealed partial class MainPage : Page
         MaxOcrCharactersForLlm = checked((int)MaxCharactersBox.Value),
     };
 
+    private bool ValidateSettingsFields()
+    {
+        if (!IsHttpUrl(OcrBaseUrlBox.Text))
+        {
+            return ShowValidationError("InvalidOcrBaseUrl", OcrBaseUrlBox);
+        }
+
+        var endpointBox = SelectedTag(OcrModeBox) == "PaddleOcrVl16"
+            ? VlEndpointBox
+            : PpEndpointBox;
+        if (string.IsNullOrWhiteSpace(endpointBox.Text))
+        {
+            return ShowValidationError("EndpointRequired", endpointBox);
+        }
+
+        if (!IsHttpUrl(LlmBaseUrlBox.Text))
+        {
+            return ShowValidationError("InvalidLlmBaseUrl", LlmBaseUrlBox);
+        }
+
+        if (string.IsNullOrWhiteSpace(LlmModelBox.Text))
+        {
+            return ShowValidationError("LlmModelRequired", LlmModelBox);
+        }
+
+        if (string.IsNullOrWhiteSpace(TemplateBox.Text))
+        {
+            return ShowValidationError("TemplateRequired", TemplateBox);
+        }
+
+        if (double.IsNaN(TimeoutBox.Value) || double.IsNaN(MaxCharactersBox.Value))
+        {
+            return ShowValidationError("SettingsValidationFailed", TimeoutBox);
+        }
+
+        return true;
+    }
+
+    private bool ShowValidationError(string key, Control control)
+    {
+        ShowMessage(T(key), InfoBarSeverity.Error);
+        control.Focus(FocusState.Programmatic);
+        return false;
+    }
+
+    private static bool IsHttpUrl(string value) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var uri)
+        && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+
     private void PopulateSettings(AppSettings settings)
     {
-        ApplyLanguage(settings.UiLanguage);
-        NotesRootBox.Text = settings.NotesRoot ?? string.Empty;
-        HotkeyBox.Text = settings.Hotkey;
-        SelectTag(OcrModeBox, settings.OcrMode);
-        OcrBaseUrlBox.Text = settings.OcrBaseUrl;
-        PpEndpointBox.Text = settings.PpOcrV6Endpoint;
-        VlEndpointBox.Text = settings.PaddleOcrVl16Endpoint;
-        SelectTag(OcrAuthBox, settings.OcrAuthScheme);
-        SelectTag(LlmProviderBox, settings.LlmProvider);
-        LlmBaseUrlBox.Text = settings.LlmBaseUrl;
-        LlmModelBox.Text = settings.LlmModel;
-        PromptBox.Text = settings.LlmPrompt;
-        TemplateBox.Text = settings.NoteTemplate;
-        TimeoutBox.Value = settings.RequestTimeoutSeconds;
-        MaxCharactersBox.Value = settings.MaxOcrCharactersForLlm;
+        _populatingSettings = true;
+        try
+        {
+            ApplyLanguage(settings.UiLanguage);
+            NotesRootBox.Text = settings.NotesRoot ?? string.Empty;
+            HotkeyBox.Text = settings.Hotkey;
+            SelectTag(OcrModeBox, settings.OcrMode);
+            OcrBaseUrlBox.Text = settings.OcrBaseUrl;
+            PpEndpointBox.Text = settings.PpOcrV6Endpoint;
+            VlEndpointBox.Text = settings.PaddleOcrVl16Endpoint;
+            SelectTag(OcrAuthBox, settings.OcrAuthScheme);
+            SelectTag(LlmProviderBox, settings.LlmProvider);
+            LlmBaseUrlBox.Text = settings.LlmProvider == "DeepSeek"
+                ? "https://api.deepseek.com"
+                : settings.LlmBaseUrl;
+            LlmModelBox.Text = settings.LlmModel;
+            PromptBox.Text = settings.LlmPrompt;
+            TemplateBox.Text = settings.NoteTemplate;
+            TimeoutBox.Value = settings.RequestTimeoutSeconds;
+            MaxCharactersBox.Value = settings.MaxOcrCharactersForLlm;
+        }
+        finally
+        {
+            _populatingSettings = false;
+            UpdateConditionalSettings();
+        }
     }
 
     private void RegisterHotkey(string gesture)
@@ -583,7 +717,7 @@ public sealed partial class MainPage : Page
 
         var result = _services.Hotkey.TryRegister(gesture);
         _hotkeyRegistered = result.Success;
-        _hotkeyError = result.Error;
+        _hotkeyErrorKey = result.ErrorKey;
         UpdateHotkeyStatus();
     }
 
@@ -662,17 +796,17 @@ public sealed partial class MainPage : Page
             PendingJobsTitle.Text = T("IncompleteCaptures");
             AutomationProperties.SetName(PendingJobsBox, T("IncompleteCaptures"));
 
-            InterfaceSectionTitle.Text = T("Interface");
+            GeneralSettingsSectionTitle.Text = T("GeneralSettings");
             LanguageBox.Header = T("Language");
-            StorageSectionTitle.Text = T("Storage");
             NotesRootLabel.Text = T("NotesRoot");
             NotesRootBox.PlaceholderText = T("ChooseNotesDirectory");
             NotesRootDescription.Text = T("NotesRootDescription");
             AutomationProperties.SetName(ChooseFolderButton, T("ChooseNotesDirectory"));
             ToolTipService.SetToolTip(ChooseFolderButton, T("ChooseNotesDirectory"));
-            CaptureSettingsSectionTitle.Text = T("CaptureSettings");
             GlobalShortcutLabel.Text = T("GlobalShortcut");
+            AutomationProperties.SetName(HotkeyBox, T("GlobalShortcut"));
 
+            OcrSectionTitle.Text = T("TextRecognition");
             OcrModeBox.Header = T("Model");
             OcrBaseUrlBox.Header = T("BaseUrl");
             PpEndpointBox.Header = T("PpEndpoint");
@@ -682,6 +816,7 @@ public sealed partial class MainPage : Page
             ApiKeyAuthItem.Content = T("ApiKeyHeader");
             NoAuthItem.Content = T("NoAuthentication");
             OcrKeyBox.Header = T("ApiKey");
+            OcrKeyBox.PlaceholderText = T("KeepSavedKey");
             TestOcrButton.Content = T("TestOcr");
 
             SummaryProviderSectionTitle.Text = T("SummaryProvider");
@@ -691,6 +826,7 @@ public sealed partial class MainPage : Page
             LlmBaseUrlDescription.Text = T("BaseUrlDescription");
             LlmModelBox.Header = T("ModelId");
             LlmKeyBox.Header = T("ApiKey");
+            LlmKeyBox.PlaceholderText = T("KeepSavedKey");
             TimeoutBox.Header = T("RequestTimeout");
             MaxCharactersBox.Header = T("MaxCharacters");
             TestLlmButton.Content = T("TestLlm");
@@ -703,11 +839,13 @@ public sealed partial class MainPage : Page
             RefreshPreviewButton.Content = T("RefreshPreview");
             RestoreTemplateButton.Content = T("RestoreDefault");
             SaveSettingsButtonText.Text = T("SaveSettings");
+            AutomationProperties.SetName(SaveSettingsButton, T("SaveSettings"));
 
             SetStatus(_statusKey);
             UpdateElapsed();
             UpdateHotkeyStatus();
             UpdateSecretStatus();
+            MessageBar.IsOpen = false;
         }
         finally
         {
@@ -726,7 +864,7 @@ public sealed partial class MainPage : Page
         HotkeyStatusText.Text = _hotkeyRegistered switch
         {
             true => T("Registered"),
-            false => _hotkeyError ?? T("NotRegistered"),
+            false => _hotkeyErrorKey is null ? T("NotRegistered") : T(_hotkeyErrorKey),
             null => T("NotRegistered"),
         };
     }
@@ -738,6 +876,43 @@ public sealed partial class MainPage : Page
     }
 
     private static string T(string key) => UiStrings.Get(key);
+
+    private void ShowError(Exception exception) =>
+        ShowMessage(LocalizeException(exception), InfoBarSeverity.Error);
+
+    private static string LocalizeException(Exception exception)
+    {
+        if (UiStrings.IsCurrentLanguageValue(exception.Message))
+        {
+            return exception.Message;
+        }
+
+        if (exception is WorkerOperationException workerException)
+        {
+            return T(workerException.Code switch
+            {
+                "validation_error" or "invalid_request" => "SettingsValidationFailed",
+                "file_not_found" => "FileNotFoundError",
+                "access_denied" => "AccessDeniedError",
+                "worker_exit" => "WorkerUnavailableError",
+                "malformed_response" or "protocol_violation" or "message_too_large" =>
+                    "WorkerResponseInvalid",
+                _ => "OperationFailed",
+            });
+        }
+
+        return exception switch
+        {
+            OperationCanceledException => T("CaptureCancelledMessage"),
+            UnauthorizedAccessException => T("AccessDeniedError"),
+            FileNotFoundException or DirectoryNotFoundException => T("FileNotFoundError"),
+            Win32Exception => T("CredentialOperationFailed"),
+            IOException => T("FileOperationFailed"),
+            JsonException => T("WorkerResponseInvalid"),
+            ArgumentException or FormatException or OverflowException => T("SettingsValidationFailed"),
+            _ => T("UnexpectedError"),
+        };
+    }
 
     private void ShowMessage(string message, InfoBarSeverity severity)
     {
@@ -797,14 +972,21 @@ public sealed partial class MainPage : Page
         UpdateSecretStatus();
     }
 
-    private static void OpenPath(string? path)
+    private void OpenPath(string? path)
     {
         if (string.IsNullOrWhiteSpace(path))
         {
             return;
         }
 
-        Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+        try
+        {
+            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+        }
+        catch (Exception exception)
+        {
+            ShowError(exception);
+        }
     }
 
     private sealed record SaveResult(bool Saved);

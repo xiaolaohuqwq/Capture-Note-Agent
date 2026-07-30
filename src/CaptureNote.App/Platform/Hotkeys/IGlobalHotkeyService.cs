@@ -1,6 +1,6 @@
 namespace CaptureNote_App.Platform.Hotkeys;
 
-public sealed record HotkeyRegistrationResult(bool Success, string? Error = null);
+public sealed record HotkeyRegistrationResult(bool Success, string? ErrorKey = null);
 
 public interface IGlobalHotkeyService : IDisposable
 {
@@ -10,4 +10,3 @@ public interface IGlobalHotkeyService : IDisposable
 
     void Unregister();
 }
-

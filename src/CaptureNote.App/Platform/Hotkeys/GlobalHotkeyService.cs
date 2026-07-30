@@ -26,9 +26,9 @@ public sealed partial class GlobalHotkeyService : IGlobalHotkeyService
 
     public HotkeyRegistrationResult TryRegister(string gesture)
     {
-        if (!TryParse(gesture, out var modifiers, out var virtualKey, out var error))
+        if (!TryParse(gesture, out var modifiers, out var virtualKey, out var errorKey))
         {
-            return new(false, error);
+            return new(false, errorKey);
         }
 
         var normalizedGesture = $"{modifiers}:{virtualKey}";
@@ -40,7 +40,7 @@ public sealed partial class GlobalHotkeyService : IGlobalHotkeyService
         var candidate = Interlocked.Increment(ref _nextId);
         if (!RegisterHotKey(_windowHandle, candidate, modifiers, virtualKey))
         {
-            return new(false, "This shortcut is reserved or already used by another application.");
+            return new(false, "ShortcutConflict");
         }
 
         var previous = Interlocked.Exchange(ref _registeredId, candidate);
@@ -90,11 +90,11 @@ public sealed partial class GlobalHotkeyService : IGlobalHotkeyService
         string gesture,
         out uint modifiers,
         out uint virtualKey,
-        out string? error)
+        out string? errorKey)
     {
         modifiers = 0;
         virtualKey = 0;
-        error = null;
+        errorKey = null;
         var parts = gesture.Split('+', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
         foreach (var part in parts)
         {
@@ -107,7 +107,7 @@ public sealed partial class GlobalHotkeyService : IGlobalHotkeyService
                 default:
                     if (virtualKey != 0 || !TryVirtualKey(part, out virtualKey))
                     {
-                        error = "Use Ctrl, Alt, Shift, or Win plus one letter, number, or function key.";
+                        errorKey = "InvalidShortcut";
                         return false;
                     }
                     break;
@@ -116,7 +116,7 @@ public sealed partial class GlobalHotkeyService : IGlobalHotkeyService
 
         if (virtualKey == 0 || modifiers == 0)
         {
-            error = "A shortcut requires at least one modifier and one non-modifier key.";
+            errorKey = "InvalidShortcut";
             return false;
         }
 
