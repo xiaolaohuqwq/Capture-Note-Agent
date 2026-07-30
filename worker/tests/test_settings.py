@@ -14,6 +14,7 @@ def test_defaults_and_atomic_round_trip(tmp_path: Path) -> None:
     settings = AppSettings(notes_root=(tmp_path / "笔记").resolve())
 
     assert settings.ocr_base_url == "https://paddleocr.aistudio-app.com"
+    assert settings.ui_language == "zh-CN"
     assert settings.pp_ocr_v6_endpoint == "/api/v2/ocr/jobs"
     assert settings.paddle_ocr_vl16_endpoint == "/api/v2/ocr/jobs"
 
@@ -34,6 +35,8 @@ def test_invalid_url_template_and_schema_rejected(tmp_path: Path) -> None:
         AppSettings(hotkey="Ctrl")
     with pytest.raises(ValidationError):
         AppSettings(hotkey="Ctrl+Ctrl+S")
+    with pytest.raises(ValidationError):
+        AppSettings.model_validate({"ui_language": "fr-FR"})
 
     path = tmp_path / "settings.json"
     path.write_text(json.dumps({"schema_version": 99}), encoding="utf-8")

@@ -20,10 +20,33 @@
             IsClosable="True"
             IsOpen="False" />
 
-        <TabView Grid.Row="1" IsAddTabButtonVisible="False">
-            <TabViewItem Header="Capture">
-                <ScrollViewer>
-                    <Grid MaxWidth="920" Padding="32,24,32,40" HorizontalAlignment="Stretch">
+        <NavigationView
+            x:Name="AppNavigation"
+            Grid.Row="1"
+            AlwaysShowHeader="False"
+            CompactModeThresholdWidth="720"
+            ExpandedModeThresholdWidth="1000"
+            IsBackButtonVisible="Collapsed"
+            IsSettingsVisible="False"
+            OpenPaneLength="200"
+            PaneDisplayMode="Auto"
+            SelectionChanged="AppNavigation_SelectionChanged">
+            <NavigationView.MenuItems>
+                <NavigationViewItem x:Name="CaptureNavigationItem" IsSelected="True" Tag="capture">
+                    <NavigationViewItem.Icon>
+                        <SymbolIcon Symbol="Camera" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem x:Name="SettingsNavigationItem" Tag="settings">
+                    <NavigationViewItem.Icon>
+                        <SymbolIcon Symbol="Setting" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+            </NavigationView.MenuItems>
+
+            <Grid>
+                <ScrollViewer x:Name="CaptureView">
+                    <Grid MaxWidth="960" Padding="36,28,36,44" HorizontalAlignment="Stretch">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
@@ -38,42 +61,36 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <StackPanel Spacing="4">
-                                <TextBlock FontSize="24" FontWeight="SemiBold" Text="CaptureNote" />
+                                <TextBlock x:Name="CapturePageTitle" FontSize="24" FontWeight="SemiBold" />
                                 <TextBlock
                                     x:Name="StatusText"
                                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                    Text="Starting worker..."
                                     TextWrapping="Wrap" />
                                 <TextBlock
                                     x:Name="ElapsedText"
                                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                    Text="Elapsed 00:00"
                                     TextWrapping="Wrap" />
                             </StackPanel>
                             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
                                 <Button
                                     x:Name="CancelButton"
-                                    AutomationProperties.Name="Cancel active capture"
                                     Click="CancelButton_Click"
-                                    IsEnabled="False"
-                                    ToolTipService.ToolTip="Cancel active capture">
+                                    IsEnabled="False">
                                     <SymbolIcon Symbol="Cancel" />
                                 </Button>
                                 <Button
                                     x:Name="CaptureButton"
-                                    AutomationProperties.Name="Capture a screen region"
                                     Click="CaptureButton_Click"
-                                    Style="{StaticResource AccentButtonStyle}"
-                                    ToolTipService.ToolTip="Capture a screen region">
+                                    Style="{StaticResource AccentButtonStyle}">
                                     <StackPanel Orientation="Horizontal" Spacing="8">
                                         <SymbolIcon Symbol="Camera" />
-                                        <TextBlock Text="Capture" />
+                                        <TextBlock x:Name="CaptureButtonText" />
                                     </StackPanel>
                                 </Button>
                             </StackPanel>
                         </Grid>
 
-                        <Grid Grid.Row="1" Margin="0,28,0,0" ColumnSpacing="8">
+                        <Grid Grid.Row="1" Margin="0,30,0,0" ColumnSpacing="8">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="*" />
@@ -82,29 +99,27 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel Spacing="6">
                                 <FontIcon x:Name="CapturedIcon" Glyph="&#xE73E;" />
-                                <TextBlock HorizontalAlignment="Center" Text="Captured" />
+                                <TextBlock x:Name="CapturedLabel" HorizontalAlignment="Center" TextWrapping="Wrap" />
                             </StackPanel>
                             <StackPanel Grid.Column="1" Spacing="6">
                                 <FontIcon x:Name="OcrIcon" Glyph="&#xE8D2;" />
-                                <TextBlock HorizontalAlignment="Center" Text="OCR" />
+                                <TextBlock x:Name="OcrProgressLabel" HorizontalAlignment="Center" TextWrapping="Wrap" />
                             </StackPanel>
                             <StackPanel Grid.Column="2" Spacing="6">
                                 <FontIcon x:Name="SummaryIcon" Glyph="&#xE8BD;" />
-                                <TextBlock HorizontalAlignment="Center" Text="Summarized" />
+                                <TextBlock x:Name="SummaryProgressLabel" HorizontalAlignment="Center" TextWrapping="Wrap" />
                             </StackPanel>
                             <StackPanel Grid.Column="3" Spacing="6">
                                 <FontIcon x:Name="SavedIcon" Glyph="&#xE74E;" />
-                                <TextBlock HorizontalAlignment="Center" Text="Saved" />
+                                <TextBlock x:Name="SavedProgressLabel" HorizontalAlignment="Center" TextWrapping="Wrap" />
                             </StackPanel>
                         </Grid>
 
-                        <StackPanel Grid.Row="2" Margin="0,32,0,0" Spacing="12">
-                            <TextBlock FontSize="18" FontWeight="SemiBold" Text="Last result" />
-                            <TextBlock
-                                x:Name="SummaryText"
-                                MaxHeight="220"
-                                Text="No completed capture in this session."
-                                TextWrapping="Wrap" />
+                        <Rectangle Grid.Row="2" Height="1" Margin="0,28,0,24" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
+
+                        <StackPanel Grid.Row="3" Spacing="12">
+                            <TextBlock x:Name="LastResultTitle" FontSize="18" FontWeight="SemiBold" />
+                            <TextBlock x:Name="SummaryText" MaxHeight="220" TextWrapping="Wrap" />
                             <Grid ColumnSpacing="12" RowSpacing="8">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="110" />
@@ -115,138 +130,150 @@
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
-                                <TextBlock Text="Screenshot" />
+                                <TextBlock x:Name="ScreenshotLabel" />
                                 <TextBlock x:Name="ScreenshotPathText" Grid.Column="1" TextWrapping="Wrap" />
-                                <TextBlock Grid.Row="1" Text="OCR text" />
+                                <TextBlock x:Name="OcrTextLabel" Grid.Row="1" />
                                 <TextBlock x:Name="OcrPathText" Grid.Row="1" Grid.Column="1" TextWrapping="Wrap" />
-                                <TextBlock Grid.Row="2" Text="Daily note" />
+                                <TextBlock x:Name="DailyNoteLabel" Grid.Row="2" />
                                 <TextBlock x:Name="NotePathText" Grid.Row="2" Grid.Column="1" TextWrapping="Wrap" />
                             </Grid>
-                        </StackPanel>
 
-                        <StackPanel Grid.Row="3" Margin="0,24,0,0" Orientation="Horizontal" Spacing="8">
-                            <Button Click="OpenNote_Click">
-                                <StackPanel Orientation="Horizontal" Spacing="6">
-                                    <SymbolIcon Symbol="Document" />
-                                    <TextBlock Text="Open note" />
-                                </StackPanel>
-                            </Button>
-                            <Button Click="OpenFolder_Click">
-                                <StackPanel Orientation="Horizontal" Spacing="6">
-                                    <SymbolIcon Symbol="Folder" />
-                                    <TextBlock Text="Open notes folder" />
-                                </StackPanel>
-                            </Button>
-                            <Button x:Name="RetryButton" Click="RetryButton_Click" IsEnabled="False">
-                                <StackPanel Orientation="Horizontal" Spacing="6">
-                                    <SymbolIcon Symbol="Refresh" />
-                                    <TextBlock Text="Retry failed job" />
-                                </StackPanel>
-                            </Button>
-                            <Button x:Name="DiscardButton" Click="DiscardButton_Click" IsEnabled="False" Content="Discard pending job" />
-                        </StackPanel>
-                        <StackPanel x:Name="PendingJobsPanel" Grid.Row="4" Margin="0,18,0,0" Spacing="8" Visibility="Collapsed">
-                            <TextBlock FontWeight="SemiBold" Text="Incomplete captures" />
-                            <ComboBox
-                                x:Name="PendingJobsBox"
-                                AutomationProperties.Name="Incomplete captures"
-                                HorizontalAlignment="Stretch"
-                                SelectionChanged="PendingJobsBox_SelectionChanged" />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button Click="OpenNote_Click">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <SymbolIcon Symbol="Document" />
+                                        <TextBlock x:Name="OpenNoteButtonText" />
+                                    </StackPanel>
+                                </Button>
+                                <Button Click="OpenFolder_Click">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <SymbolIcon Symbol="Folder" />
+                                        <TextBlock x:Name="OpenFolderButtonText" />
+                                    </StackPanel>
+                                </Button>
+                                <Button x:Name="RetryButton" Click="RetryButton_Click" IsEnabled="False">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <SymbolIcon Symbol="Refresh" />
+                                        <TextBlock x:Name="RetryButtonText" />
+                                    </StackPanel>
+                                </Button>
+                                <Button x:Name="DiscardButton" Click="DiscardButton_Click" IsEnabled="False" />
+                            </StackPanel>
+
+                            <StackPanel x:Name="PendingJobsPanel" Spacing="8" Visibility="Collapsed">
+                                <TextBlock x:Name="PendingJobsTitle" FontWeight="SemiBold" />
+                                <ComboBox
+                                    x:Name="PendingJobsBox"
+                                    HorizontalAlignment="Stretch"
+                                    SelectionChanged="PendingJobsBox_SelectionChanged" />
+                            </StackPanel>
                         </StackPanel>
                     </Grid>
                 </ScrollViewer>
-            </TabViewItem>
 
-            <TabViewItem Header="Settings">
-                <ScrollViewer>
-                    <StackPanel MaxWidth="920" Padding="32,24,32,48" Spacing="28">
-                        <TextBlock FontSize="24" FontWeight="SemiBold" Text="Settings" />
+                <ScrollViewer x:Name="SettingsView" Visibility="Collapsed">
+                    <StackPanel MaxWidth="860" Padding="36,28,36,48" Spacing="24">
+                        <TextBlock x:Name="SettingsPageTitle" FontSize="24" FontWeight="SemiBold" />
 
                         <StackPanel Spacing="10">
-                            <TextBlock FontSize="18" FontWeight="SemiBold" Text="Storage" />
-                            <TextBlock Text="Notes root" />
+                            <TextBlock x:Name="InterfaceSectionTitle" FontSize="18" FontWeight="SemiBold" />
+                            <ComboBox x:Name="LanguageBox" SelectionChanged="LanguageBox_SelectionChanged">
+                                <ComboBoxItem Content="简体中文" Tag="zh-CN" />
+                                <ComboBoxItem Content="English" Tag="en-US" />
+                            </ComboBox>
+                        </StackPanel>
+
+                        <Rectangle Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
+
+                        <StackPanel Spacing="10">
+                            <TextBlock x:Name="StorageSectionTitle" FontSize="18" FontWeight="SemiBold" />
+                            <TextBlock x:Name="NotesRootLabel" />
                             <Grid ColumnSpacing="8">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <TextBox x:Name="NotesRootBox" IsReadOnly="True" PlaceholderText="Choose a notes directory" />
-                                <Button
-                                    Grid.Column="1"
-                                    AutomationProperties.Name="Choose notes folder"
-                                    Click="ChooseFolder_Click"
-                                    ToolTipService.ToolTip="Choose notes folder">
+                                <TextBox x:Name="NotesRootBox" IsReadOnly="True" />
+                                <Button x:Name="ChooseFolderButton" Grid.Column="1" Click="ChooseFolder_Click">
                                     <SymbolIcon Symbol="Folder" />
                                 </Button>
                             </Grid>
-                            <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Daily Markdown files, images/, and texts/ are created here." TextWrapping="Wrap" />
+                            <TextBlock x:Name="NotesRootDescription" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
                         </StackPanel>
 
+                        <Rectangle Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
+
                         <StackPanel Spacing="10">
-                            <TextBlock FontSize="18" FontWeight="SemiBold" Text="Capture" />
-                            <TextBlock Text="Global shortcut" />
+                            <TextBlock x:Name="CaptureSettingsSectionTitle" FontSize="18" FontWeight="SemiBold" />
+                            <TextBlock x:Name="GlobalShortcutLabel" />
                             <TextBox x:Name="HotkeyBox" PlaceholderText="Ctrl+Alt+S" />
-                            <TextBlock x:Name="HotkeyStatusText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Not registered" />
+                            <TextBlock x:Name="HotkeyStatusText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                         </StackPanel>
 
+                        <Rectangle Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
+
                         <StackPanel Spacing="10">
-                            <TextBlock FontSize="18" FontWeight="SemiBold" Text="OCR" />
-                            <ComboBox x:Name="OcrModeBox" Header="Model" SelectedIndex="0">
+                            <TextBlock Text="OCR" FontSize="18" FontWeight="SemiBold" />
+                            <ComboBox x:Name="OcrModeBox" SelectedIndex="0">
                                 <ComboBoxItem Content="PP-OCRv6" Tag="PpOcrV6" />
                                 <ComboBoxItem Content="PaddleOCR-VL-1.6" Tag="PaddleOcrVl16" />
                             </ComboBox>
-                            <TextBox x:Name="OcrBaseUrlBox" Header="Base URL" />
-                            <TextBox x:Name="PpEndpointBox" Header="PP-OCRv6 endpoint" />
-                            <TextBox x:Name="VlEndpointBox" Header="PaddleOCR-VL-1.6 endpoint" />
-                            <ComboBox x:Name="OcrAuthBox" Header="Authentication" SelectedIndex="0">
-                                <ComboBoxItem Content="Authorization: Bearer" Tag="Bearer" />
-                                <ComboBoxItem Content="token header" Tag="token" />
-                                <ComboBoxItem Content="X-API-Key header" Tag="X-API-Key" />
-                                <ComboBoxItem Content="No authentication" Tag="None" />
+                            <TextBox x:Name="OcrBaseUrlBox" />
+                            <TextBox x:Name="PpEndpointBox" />
+                            <TextBox x:Name="VlEndpointBox" />
+                            <ComboBox x:Name="OcrAuthBox" SelectedIndex="0">
+                                <ComboBoxItem x:Name="BearerAuthItem" Content="Authorization: Bearer" Tag="Bearer" />
+                                <ComboBoxItem x:Name="TokenAuthItem" Tag="token" />
+                                <ComboBoxItem x:Name="ApiKeyAuthItem" Tag="X-API-Key" />
+                                <ComboBoxItem x:Name="NoAuthItem" Tag="None" />
                             </ComboBox>
-                            <PasswordBox x:Name="OcrKeyBox" Header="API key" PasswordRevealMode="Peek" />
-                            <TextBlock x:Name="OcrKeyStatusText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Not configured" />
-                            <Button Click="TestOcr_Click" Content="Test OCR" HorizontalAlignment="Left" />
+                            <PasswordBox x:Name="OcrKeyBox" PasswordRevealMode="Peek" />
+                            <TextBlock x:Name="OcrKeyStatusText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <Button x:Name="TestOcrButton" Click="TestOcr_Click" HorizontalAlignment="Left" />
                         </StackPanel>
 
+                        <Rectangle Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
+
                         <StackPanel Spacing="10">
-                            <TextBlock FontSize="18" FontWeight="SemiBold" Text="Summary provider" />
-                            <ComboBox x:Name="LlmProviderBox" Header="Provider" SelectedIndex="0">
+                            <TextBlock x:Name="SummaryProviderSectionTitle" FontSize="18" FontWeight="SemiBold" />
+                            <ComboBox x:Name="LlmProviderBox" SelectedIndex="0">
                                 <ComboBoxItem Content="DeepSeek" Tag="DeepSeek" />
-                                <ComboBoxItem Content="Custom OpenAI-compatible" Tag="Custom" />
+                                <ComboBoxItem x:Name="CustomProviderItem" Tag="Custom" />
                             </ComboBox>
-                            <TextBox x:Name="LlmBaseUrlBox" Header="Base URL" />
-                            <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Include /v1 in Base URL when the provider requires it." TextWrapping="Wrap" />
-                            <TextBox x:Name="LlmModelBox" Header="Model ID" />
-                            <PasswordBox x:Name="LlmKeyBox" Header="API key" PasswordRevealMode="Peek" />
-                            <TextBlock x:Name="LlmKeyStatusText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Not configured" />
-                            <NumberBox x:Name="TimeoutBox" Header="Request timeout (seconds)" Minimum="5" Maximum="300" SpinButtonPlacementMode="Compact" />
-                            <NumberBox x:Name="MaxCharactersBox" Header="Maximum OCR characters sent to LLM" Minimum="100" Maximum="2000000" SpinButtonPlacementMode="Compact" />
-                            <Button Click="TestLlm_Click" Content="Test LLM" HorizontalAlignment="Left" />
+                            <TextBox x:Name="LlmBaseUrlBox" />
+                            <TextBlock x:Name="LlmBaseUrlDescription" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                            <TextBox x:Name="LlmModelBox" />
+                            <PasswordBox x:Name="LlmKeyBox" PasswordRevealMode="Peek" />
+                            <TextBlock x:Name="LlmKeyStatusText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <NumberBox x:Name="TimeoutBox" Minimum="5" Maximum="300" SpinButtonPlacementMode="Compact" />
+                            <NumberBox x:Name="MaxCharactersBox" Minimum="100" Maximum="2000000" SpinButtonPlacementMode="Compact" />
+                            <Button x:Name="TestLlmButton" Click="TestLlm_Click" HorizontalAlignment="Left" />
                         </StackPanel>
 
+                        <Rectangle Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
+
                         <StackPanel Spacing="10">
-                            <TextBlock FontSize="18" FontWeight="SemiBold" Text="Prompt and note template" />
-                            <TextBox x:Name="PromptBox" AcceptsReturn="True" Header="System prompt" MinHeight="120" TextWrapping="Wrap" />
-                            <TextBox x:Name="TemplateBox" AcceptsReturn="True" Header="Note template" MinHeight="180" TextWrapping="Wrap" />
-                            <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Variables: summary, screenshot_file, text_file, captured_at, ocr_model" TextWrapping="Wrap" />
-                            <TextBlock FontWeight="SemiBold" Text="Preview" />
+                            <TextBlock x:Name="TemplateSectionTitle" FontSize="18" FontWeight="SemiBold" />
+                            <TextBox x:Name="PromptBox" AcceptsReturn="True" MinHeight="120" TextWrapping="Wrap" />
+                            <TextBox x:Name="TemplateBox" AcceptsReturn="True" MinHeight="180" TextWrapping="Wrap" />
+                            <TextBlock x:Name="TemplateVariablesText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                            <TextBlock x:Name="PreviewLabel" FontWeight="SemiBold" />
                             <TextBlock x:Name="TemplatePreviewText" TextWrapping="Wrap" />
                             <StackPanel Orientation="Horizontal" Spacing="8">
-                                <Button Click="PreviewTemplate_Click" Content="Refresh preview" />
-                                <Button Click="RestoreTemplate_Click" Content="Restore default" />
+                                <Button x:Name="RefreshPreviewButton" Click="PreviewTemplate_Click" />
+                                <Button x:Name="RestoreTemplateButton" Click="RestoreTemplate_Click" />
                             </StackPanel>
                         </StackPanel>
 
-                        <Button Click="SaveSettings_Click" HorizontalAlignment="Left" Style="{StaticResource AccentButtonStyle}">
+                        <Button x:Name="SaveSettingsButton" Click="SaveSettings_Click" HorizontalAlignment="Left" Style="{StaticResource AccentButtonStyle}">
                             <StackPanel Orientation="Horizontal" Spacing="8">
                                 <SymbolIcon Symbol="Save" />
-                                <TextBlock Text="Save settings" />
+                                <TextBlock x:Name="SaveSettingsButtonText" />
                             </StackPanel>
                         </Button>
                     </StackPanel>
                 </ScrollViewer>
-            </TabViewItem>
-        </TabView>
+            </Grid>
+        </NavigationView>
     </Grid>
 </Page>

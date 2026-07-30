@@ -4,6 +4,7 @@ using CaptureNote.Host.Protocol;
 using CaptureNote.Host.Settings;
 using CaptureNote_App.Services;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Windows.Storage.Pickers;
 using WinRT.Interop;
@@ -20,11 +21,19 @@ public sealed partial class MainPage : Page
     private readonly Dictionary<string, PendingJobSummary> _pendingJobs = new(StringComparer.Ordinal);
     private readonly Stopwatch _elapsed = new();
     private readonly DispatcherTimer _elapsedTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private string _statusKey = "StatusStarting";
+    private bool _applyingLanguage;
+    private bool? _hotkeyRegistered;
+    private string? _hotkeyError;
+    private bool _ocrKeyConfigured;
+    private bool _llmKeyConfigured;
 
     public MainPage()
     {
         InitializeComponent();
         _elapsedTimer.Tick += (_, _) => UpdateElapsed();
+        SelectTag(LanguageBox, "zh-CN");
+        ApplyLanguage("zh-CN");
     }
 
     public async Task InitializeAsync(AppServices services)
@@ -39,14 +48,30 @@ public sealed partial class MainPage : Page
             await RefreshSecretStatusAsync();
             RegisterHotkey(_settings.Hotkey);
             await RefreshPendingJobsAsync();
-            StatusText.Text = _settings.NotesRoot is null
-                ? "Choose a notes directory in Settings to begin."
-                : "Ready";
+            SetStatus(_settings.NotesRoot is null ? "StatusChooseNotes" : "StatusReady");
         }
         catch (Exception exception)
         {
-            ShowMessage("CaptureNote could not start its worker: " + exception.Message, InfoBarSeverity.Error);
-            StatusText.Text = "Worker unavailable";
+            ShowMessage(UiStrings.Format("WorkerStartFailed", exception.Message), InfoBarSeverity.Error);
+            SetStatus("StatusWorkerUnavailable");
+        }
+    }
+
+    private void AppNavigation_SelectionChanged(
+        NavigationView sender,
+        NavigationViewSelectionChangedEventArgs args)
+    {
+        var settingsSelected = (args.SelectedItemContainer as NavigationViewItem)?.Tag?.ToString()
+            == "settings";
+        CaptureView.Visibility = settingsSelected ? Visibility.Collapsed : Visibility.Visible;
+        SettingsView.Visibility = settingsSelected ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void LanguageBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_applyingLanguage)
+        {
+            ApplyLanguage(SelectedTag(LanguageBox));
         }
     }
 
@@ -64,7 +89,7 @@ public sealed partial class MainPage : Page
 
         if (Interlocked.Exchange(ref _processing, 1) != 0)
         {
-            ShowMessage("A capture is already processing.", InfoBarSeverity.Warning);
+            ShowMessage(T("AlreadyProcessing"), InfoBarSeverity.Warning);
             return;
         }
 
@@ -80,7 +105,7 @@ public sealed partial class MainPage : Page
         {
             if (string.IsNullOrWhiteSpace(_settings.NotesRoot))
             {
-                throw new InvalidOperationException("Choose a notes directory in Settings first.");
+                throw new InvalidOperationException(T("ChooseNotesFirst"));
             }
 
             string jobId;
@@ -95,8 +120,8 @@ public sealed partial class MainPage : Page
 
                 if (image is null)
                 {
-                    StatusText.Text = "Capture cancelled";
-                    ShowMessage("Screen capture was cancelled or timed out.", InfoBarSeverity.Informational);
+                    SetStatus("StatusCancelled");
+                    ShowMessage(T("CaptureTimedOut"), InfoBarSeverity.Informational);
                     return;
                 }
 
@@ -119,7 +144,7 @@ public sealed partial class MainPage : Page
             _failedJobId = jobId;
             RetryButton.IsEnabled = false;
             DiscardButton.IsEnabled = false;
-            StatusText.Text = "Processing...";
+            SetStatus("StatusProcessing");
             var ocrKey = await _services.Secrets.GetAsync("ocr-api-key") ?? string.Empty;
             var llmKey = await _services.Secrets.GetAsync("llm-api-key") ?? string.Empty;
             _pendingJobs.TryGetValue(jobId, out var pendingJob);
@@ -162,7 +187,7 @@ public sealed partial class MainPage : Page
                 }
                 else if (workerEvent.Type == "result" && workerEvent.Payload is JsonElement result)
                 {
-                    SummaryText.Text = result.GetProperty("summary").GetString() ?? "Completed";
+                    SummaryText.Text = result.GetProperty("summary").GetString() ?? T("Completed");
                     ScreenshotPathText.Text = result.GetProperty("screenshot_path").GetString();
                     OcrPathText.Text = result.GetProperty("text_path").GetString();
                     NotePathText.Text = result.GetProperty("note_path").GetString();
@@ -170,8 +195,8 @@ public sealed partial class MainPage : Page
             }
 
             _failedJobId = null;
-            StatusText.Text = "Saved";
-            ShowMessage("Capture appended to today's note.", InfoBarSeverity.Success);
+            SetStatus("StatusSaved");
+            ShowMessage(T("CaptureSavedMessage"), InfoBarSeverity.Success);
             await RefreshPendingJobsAsync(showNotification: false);
         }
         catch (OperationCanceledException)
@@ -181,10 +206,10 @@ public sealed partial class MainPage : Page
                 _services.ShowWindow();
             }
 
-            StatusText.Text = "Capture cancelled";
+            SetStatus("StatusCancelled");
             RetryButton.IsEnabled = _failedJobId is not null;
             DiscardButton.IsEnabled = _failedJobId is not null;
-            ShowMessage("Capture cancelled.", InfoBarSeverity.Informational);
+            ShowMessage(T("CaptureCancelledMessage"), InfoBarSeverity.Informational);
             await RefreshPendingJobsAsync(showNotification: false);
         }
         catch (Exception exception)
@@ -194,7 +219,7 @@ public sealed partial class MainPage : Page
                 _services.ShowWindow();
             }
 
-            StatusText.Text = "Capture failed";
+            SetStatus("StatusFailed");
             RetryButton.IsEnabled = _failedJobId is not null;
             DiscardButton.IsEnabled = _failedJobId is not null;
             ShowMessage(exception.Message, InfoBarSeverity.Error);
@@ -241,7 +266,7 @@ public sealed partial class MainPage : Page
             DiscardButton.IsEnabled = false;
             await RefreshPendingJobsAsync(showNotification: false);
             ShowMessage(
-                "Pending metadata discarded; saved artifacts were preserved.",
+                T("MetadataDiscarded"),
                 InfoBarSeverity.Informational);
         }
         catch (Exception exception)
@@ -314,9 +339,11 @@ public sealed partial class MainPage : Page
             OcrKeyBox.Password = string.Empty;
             LlmKeyBox.Password = string.Empty;
             await RefreshSecretStatusAsync();
-            HotkeyStatusText.Text = "Registered";
-            StatusText.Text = "Ready";
-            ShowMessage("Settings saved.", InfoBarSeverity.Success);
+            _hotkeyRegistered = true;
+            _hotkeyError = null;
+            UpdateHotkeyStatus();
+            SetStatus("StatusReady");
+            ShowMessage(T("SettingsSaved"), InfoBarSeverity.Success);
         }
         catch (Exception exception)
         {
@@ -354,7 +381,7 @@ public sealed partial class MainPage : Page
         string? temporary = null;
         try
         {
-            ShowMessage("Select a harmless sample containing readable text.", InfoBarSeverity.Informational);
+            ShowMessage(T("SelectHarmlessSample"), InfoBarSeverity.Informational);
             var image = await _services.ScreenCapture.CaptureRegionAsync(CancellationToken.None);
             if (image is null)
             {
@@ -386,7 +413,7 @@ public sealed partial class MainPage : Page
                     },
                 });
             ShowMessage(
-                $"OCR test succeeded in {result.DurationMs} ms ({result.CharacterCount} characters).",
+                UiStrings.Format("OcrTestSucceeded", result.DurationMs, result.CharacterCount),
                 InfoBarSeverity.Success);
         }
         catch (Exception exception)
@@ -429,7 +456,7 @@ public sealed partial class MainPage : Page
                     },
                 });
             ShowMessage(
-                $"LLM test succeeded in {result.DurationMs} ms ({result.CharacterCount} characters).",
+                UiStrings.Format("LlmTestSucceeded", result.DurationMs, result.CharacterCount),
                 InfoBarSeverity.Success);
         }
         catch (Exception exception)
@@ -463,7 +490,7 @@ public sealed partial class MainPage : Page
             PendingJobsBox.Items.Add(
                 new ComboBoxItem
                 {
-                    Content = $"{pending.CapturedAt.ToLocalTime():yyyy-MM-dd HH:mm:ss} · {pending.Stage} · {pending.JobId}",
+                    Content = $"{pending.CapturedAt.ToLocalTime():yyyy-MM-dd HH:mm:ss} | {pending.Stage} | {pending.JobId}",
                     Tag = pending.JobId,
                 });
         }
@@ -476,7 +503,7 @@ public sealed partial class MainPage : Page
             PendingJobsBox.SelectedIndex = PendingJobsBox.Items.Count - 1;
             if (showNotification)
             {
-                ShowMessage("An incomplete capture can be retried.", InfoBarSeverity.Warning);
+                ShowMessage(T("PendingRetry"), InfoBarSeverity.Warning);
             }
         }
         else
@@ -497,6 +524,7 @@ public sealed partial class MainPage : Page
     private AppSettings ReadSettings() => new()
     {
         NotesRoot = string.IsNullOrWhiteSpace(NotesRootBox.Text) ? null : NotesRootBox.Text,
+        UiLanguage = SelectedTag(LanguageBox),
         Hotkey = HotkeyBox.Text,
         OcrMode = SelectedTag(OcrModeBox),
         OcrBaseUrl = OcrBaseUrlBox.Text,
@@ -514,6 +542,7 @@ public sealed partial class MainPage : Page
 
     private void PopulateSettings(AppSettings settings)
     {
+        ApplyLanguage(settings.UiLanguage);
         NotesRootBox.Text = settings.NotesRoot ?? string.Empty;
         HotkeyBox.Text = settings.Hotkey;
         SelectTag(OcrModeBox, settings.OcrMode);
@@ -538,7 +567,9 @@ public sealed partial class MainPage : Page
         }
 
         var result = _services.Hotkey.TryRegister(gesture);
-        HotkeyStatusText.Text = result.Success ? "Registered" : result.Error;
+        _hotkeyRegistered = result.Success;
+        _hotkeyError = result.Error;
+        UpdateHotkeyStatus();
     }
 
     private void Hotkey_Pressed(object? sender, EventArgs e) =>
@@ -574,7 +605,122 @@ public sealed partial class MainPage : Page
     }
 
     private void UpdateElapsed() =>
-        ElapsedText.Text = $"Elapsed {_elapsed.Elapsed:mm\\:ss}";
+        ElapsedText.Text = $"{T("Elapsed")} {_elapsed.Elapsed:mm\\:ss}";
+
+    private void ApplyLanguage(string language)
+    {
+        _applyingLanguage = true;
+        try
+        {
+            UiStrings.SetLanguage(language);
+            SelectTag(LanguageBox, UiStrings.CurrentLanguage);
+
+            CaptureNavigationItem.Content = T("NavigationCapture");
+            SettingsNavigationItem.Content = T("NavigationSettings");
+            CapturePageTitle.Text = T("CaptureTitle");
+            SettingsPageTitle.Text = T("SettingsTitle");
+            CaptureButtonText.Text = T("Capture");
+            AutomationProperties.SetName(CaptureButton, T("Capture"));
+            ToolTipService.SetToolTip(CaptureButton, T("Capture"));
+            AutomationProperties.SetName(CancelButton, T("CancelCapture"));
+            ToolTipService.SetToolTip(CancelButton, T("CancelCapture"));
+            CapturedLabel.Text = T("Captured");
+            OcrProgressLabel.Text = T("OcrCompleted");
+            SummaryProgressLabel.Text = T("Summarized");
+            SavedProgressLabel.Text = T("Saved");
+            LastResultTitle.Text = T("LastResult");
+            if (string.IsNullOrWhiteSpace(ScreenshotPathText.Text)
+                && string.IsNullOrWhiteSpace(OcrPathText.Text)
+                && string.IsNullOrWhiteSpace(NotePathText.Text))
+            {
+                SummaryText.Text = T("NoResult");
+            }
+            ScreenshotLabel.Text = T("Screenshot");
+            OcrTextLabel.Text = T("OcrText");
+            DailyNoteLabel.Text = T("DailyNote");
+            OpenNoteButtonText.Text = T("OpenNote");
+            OpenFolderButtonText.Text = T("OpenFolder");
+            RetryButtonText.Text = T("Retry");
+            DiscardButton.Content = T("Discard");
+            PendingJobsTitle.Text = T("IncompleteCaptures");
+            AutomationProperties.SetName(PendingJobsBox, T("IncompleteCaptures"));
+
+            InterfaceSectionTitle.Text = T("Interface");
+            LanguageBox.Header = T("Language");
+            StorageSectionTitle.Text = T("Storage");
+            NotesRootLabel.Text = T("NotesRoot");
+            NotesRootBox.PlaceholderText = T("ChooseNotesDirectory");
+            NotesRootDescription.Text = T("NotesRootDescription");
+            AutomationProperties.SetName(ChooseFolderButton, T("ChooseNotesDirectory"));
+            ToolTipService.SetToolTip(ChooseFolderButton, T("ChooseNotesDirectory"));
+            CaptureSettingsSectionTitle.Text = T("CaptureSettings");
+            GlobalShortcutLabel.Text = T("GlobalShortcut");
+
+            OcrModeBox.Header = T("Model");
+            OcrBaseUrlBox.Header = T("BaseUrl");
+            PpEndpointBox.Header = T("PpEndpoint");
+            VlEndpointBox.Header = T("VlEndpoint");
+            OcrAuthBox.Header = T("Authentication");
+            TokenAuthItem.Content = T("TokenHeader");
+            ApiKeyAuthItem.Content = T("ApiKeyHeader");
+            NoAuthItem.Content = T("NoAuthentication");
+            OcrKeyBox.Header = T("ApiKey");
+            TestOcrButton.Content = T("TestOcr");
+
+            SummaryProviderSectionTitle.Text = T("SummaryProvider");
+            LlmProviderBox.Header = T("Provider");
+            CustomProviderItem.Content = T("CustomProvider");
+            LlmBaseUrlBox.Header = T("BaseUrl");
+            LlmBaseUrlDescription.Text = T("BaseUrlDescription");
+            LlmModelBox.Header = T("ModelId");
+            LlmKeyBox.Header = T("ApiKey");
+            TimeoutBox.Header = T("RequestTimeout");
+            MaxCharactersBox.Header = T("MaxCharacters");
+            TestLlmButton.Content = T("TestLlm");
+
+            TemplateSectionTitle.Text = T("TemplateSection");
+            PromptBox.Header = T("SystemPrompt");
+            TemplateBox.Header = T("NoteTemplate");
+            TemplateVariablesText.Text = T("TemplateVariables");
+            PreviewLabel.Text = T("Preview");
+            RefreshPreviewButton.Content = T("RefreshPreview");
+            RestoreTemplateButton.Content = T("RestoreDefault");
+            SaveSettingsButtonText.Text = T("SaveSettings");
+
+            SetStatus(_statusKey);
+            UpdateElapsed();
+            UpdateHotkeyStatus();
+            UpdateSecretStatus();
+        }
+        finally
+        {
+            _applyingLanguage = false;
+        }
+    }
+
+    private void SetStatus(string key)
+    {
+        _statusKey = key;
+        StatusText.Text = T(key);
+    }
+
+    private void UpdateHotkeyStatus()
+    {
+        HotkeyStatusText.Text = _hotkeyRegistered switch
+        {
+            true => T("Registered"),
+            false => _hotkeyError ?? T("NotRegistered"),
+            null => T("NotRegistered"),
+        };
+    }
+
+    private void UpdateSecretStatus()
+    {
+        OcrKeyStatusText.Text = T(_ocrKeyConfigured ? "Configured" : "NotConfigured");
+        LlmKeyStatusText.Text = T(_llmKeyConfigured ? "Configured" : "NotConfigured");
+    }
+
+    private static string T(string key) => UiStrings.Get(key);
 
     private void ShowMessage(string message, InfoBarSeverity severity)
     {
@@ -629,12 +775,9 @@ public sealed partial class MainPage : Page
             return;
         }
 
-        OcrKeyStatusText.Text = await _services.Secrets.GetAsync("ocr-api-key") is null
-            ? "Not configured"
-            : "Configured";
-        LlmKeyStatusText.Text = await _services.Secrets.GetAsync("llm-api-key") is null
-            ? "Not configured"
-            : "Configured";
+        _ocrKeyConfigured = await _services.Secrets.GetAsync("ocr-api-key") is not null;
+        _llmKeyConfigured = await _services.Secrets.GetAsync("llm-api-key") is not null;
+        UpdateSecretStatus();
     }
 
     private static void OpenPath(string? path)

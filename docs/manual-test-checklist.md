@@ -32,6 +32,8 @@ Record the Windows build, display layout/scaling, provider contract, and result 
 ## UI and portable release
 
 - [ ] Fresh launch with no settings presents a clear setup path.
+- [ ] The interface has no tab control; left navigation switches between Capture and Settings without overlapping content.
+- [ ] Simplified Chinese and English are the only language choices, switch immediately, and persist after restart.
 - [ ] Keyboard navigation, screen-reader labels, visible focus, light/dark/high-contrast themes, and text wrapping are usable.
 - [ ] UI remains usable without overlap at 100%, 150%, and 200% scaling.
 - [ ] Windows Credential Manager persists both keys across an app restart.

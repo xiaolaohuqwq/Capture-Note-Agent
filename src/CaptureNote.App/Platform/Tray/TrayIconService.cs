@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using CaptureNote_App.Services;
 
 namespace CaptureNote_App.Platform.Tray;
 
@@ -119,10 +120,10 @@ public sealed class TrayIconService : ITrayIconService
 
         try
         {
-            AppendMenu(menu, 0, 1, "Open");
-            AppendMenu(menu, 0, 2, "Capture");
+            AppendMenu(menu, 0, 1, UiStrings.Get("TrayOpen"));
+            AppendMenu(menu, 0, 2, UiStrings.Get("TrayCapture"));
             AppendMenu(menu, 0x0800, 0, null);
-            AppendMenu(menu, 0, 3, "Exit");
+            AppendMenu(menu, 0, 3, UiStrings.Get("TrayExit"));
             GetCursorPos(out var point);
             SetForegroundWindow(_windowHandle);
             var command = TrackPopupMenu(

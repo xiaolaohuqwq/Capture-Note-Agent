@@ -27,6 +27,7 @@ class AppSettings(BaseModel):
 
     schema_version: int = 1
     notes_root: Path | None = None
+    ui_language: Literal["zh-CN", "en-US"] = "zh-CN"
     hotkey: str = "Ctrl+Alt+S"
     ocr_mode: OcrMode = OcrMode.PP_OCR_V6
     ocr_base_url: str = "https://paddleocr.aistudio-app.com"
@@ -113,6 +114,7 @@ class SettingsStore:
             legacy_names = {
                 "SchemaVersion": "schema_version",
                 "NotesRoot": "notes_root",
+                "UiLanguage": "ui_language",
                 "Hotkey": "hotkey",
                 "OcrMode": "ocr_mode",
                 "OcrBaseUrl": "ocr_base_url",

@@ -10,6 +10,9 @@ public sealed record AppSettings
     [JsonPropertyName("notes_root")]
     public string? NotesRoot { get; init; }
 
+    [JsonPropertyName("ui_language")]
+    public string UiLanguage { get; init; } = "zh-CN";
+
     [JsonPropertyName("hotkey")]
     public string Hotkey { get; init; } = "Ctrl+Alt+S";
 
