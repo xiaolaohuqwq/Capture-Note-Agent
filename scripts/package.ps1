@@ -12,8 +12,10 @@ $workerOutput = Join-Path $repositoryRoot "artifacts\worker"
 $workerDirectory = Join-Path $workerOutput "capturenote-worker"
 $workerExecutable = Join-Path $workerDirectory "capturenote-worker.exe"
 $portableDirectory = Join-Path $repositoryRoot "artifacts\CaptureNote-portable-win-x64"
-$portableExecutable = Join-Path $portableDirectory "CaptureNote.App.exe"
-$portableWorkerExecutable = Join-Path $portableDirectory "worker\capturenote-worker.exe"
+$portableAppDirectory = Join-Path $portableDirectory "app"
+$portableLauncher = Join-Path $portableDirectory "CaptureNote.exe"
+$portableExecutable = Join-Path $portableAppDirectory "CaptureNote.App.exe"
+$portableWorkerExecutable = Join-Path $portableAppDirectory "worker\capturenote-worker.exe"
 $portableArchive = Join-Path $repositoryRoot "artifacts\CaptureNote-portable-win-x64.zip"
 $developmentCer = Join-Path $repositoryRoot "artifacts\CaptureNote.Development.cer"
 $developmentCertificate = $null
@@ -96,7 +98,7 @@ try {
         -p:AppxPackageSigningEnabled=false `
         -p:DebugSymbols=false `
         -p:DebugType=None `
-        --output $portableDirectory
+        --output $portableAppDirectory
     Assert-LastExitCode "portable dotnet publish"
 
     if (-not (Test-Path -LiteralPath $portableExecutable -PathType Leaf)) {
@@ -107,7 +109,7 @@ try {
     }
 
     $retainedCultures = @("en-us", "zh-cn")
-    Get-ChildItem -LiteralPath $portableDirectory -Directory |
+    Get-ChildItem -LiteralPath $portableAppDirectory -Directory |
         Where-Object {
             $_.Name -match '^[a-z]{2,3}(?:-[A-Za-z0-9]+)+$' -and
             $_.Name.ToLowerInvariant() -notin $retainedCultures
@@ -123,8 +125,34 @@ try {
             Remove-Item -LiteralPath $resolvedCultureDirectory -Recurse -Force
         }
 
+    $launcherSource = Join-Path $repositoryRoot "src\CaptureNote.Launcher\Program.cs"
+    $launcherIcon = Join-Path $repositoryRoot "src\CaptureNote.App\Assets\AppIcon.ico"
+    $compilerCandidates = @(
+        (Join-Path $env:WINDIR "Microsoft.NET\Framework64\v4.0.30319\csc.exe"),
+        (Join-Path $env:WINDIR "Microsoft.NET\Framework\v4.0.30319\csc.exe")
+    )
+    $csharpCompiler = $compilerCandidates |
+        Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } |
+        Select-Object -First 1
+    if (-not $csharpCompiler) {
+        throw "The Windows .NET Framework C# compiler was not found."
+    }
+
+    & $csharpCompiler `
+        /nologo `
+        /target:winexe `
+        /optimize+ `
+        /platform:anycpu `
+        "/win32icon:$launcherIcon" `
+        "/out:$portableLauncher" `
+        $launcherSource
+    Assert-LastExitCode "portable launcher build"
+    if (-not (Test-Path -LiteralPath $portableLauncher -PathType Leaf)) {
+        throw "Portable launcher was not created at $portableLauncher"
+    }
+
     Compress-Archive `
-        -Path $portableDirectory `
+        -Path (Join-Path $portableDirectory "*") `
         -DestinationPath $portableArchive `
         -CompressionLevel Optimal `
         -Force

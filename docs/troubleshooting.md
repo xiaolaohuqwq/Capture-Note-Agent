@@ -2,7 +2,7 @@
 
 ## Capture overlay does not open
 
-Confirm the app was fully extracted on Windows 10 build 17763 or later and that `ms-screenclip:` opens from the Run dialog. Do not run `CaptureNote.App.exe` from inside the ZIP or separate it from the adjacent runtime and `worker` files. CaptureNote times out without changing notes when no new clipboard bitmap arrives.
+Confirm the app was fully extracted on Windows 10 build 17763 or later and that `ms-screenclip:` opens from the Run dialog. Do not run `CaptureNote.exe` from inside the ZIP or separate it from the adjacent `app` directory. CaptureNote times out without changing notes when no new clipboard bitmap arrives.
 
 ## Shortcut does not register
 
