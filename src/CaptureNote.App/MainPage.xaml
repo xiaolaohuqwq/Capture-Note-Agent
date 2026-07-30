@@ -20,33 +20,13 @@
             IsClosable="True"
             IsOpen="False" />
 
-        <NavigationView
-            x:Name="AppNavigation"
-            Grid.Row="1"
-            AlwaysShowHeader="False"
-            CompactModeThresholdWidth="720"
-            ExpandedModeThresholdWidth="1000"
-            IsBackButtonVisible="Collapsed"
-            IsSettingsVisible="False"
-            OpenPaneLength="200"
-            PaneDisplayMode="Auto"
-            SelectionChanged="AppNavigation_SelectionChanged">
-            <NavigationView.MenuItems>
-                <NavigationViewItem x:Name="CaptureNavigationItem" IsSelected="True" Tag="capture">
-                    <NavigationViewItem.Icon>
-                        <SymbolIcon Symbol="Camera" />
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
-                <NavigationViewItem x:Name="SettingsNavigationItem" Tag="settings">
-                    <NavigationViewItem.Icon>
-                        <SymbolIcon Symbol="Setting" />
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
-            </NavigationView.MenuItems>
-
-            <Grid>
-                <ScrollViewer x:Name="CaptureView">
-                    <Grid MaxWidth="960" Padding="36,28,36,44" HorizontalAlignment="Stretch">
+        <Grid Grid.Row="1">
+                <ScrollViewer x:Name="CaptureView" SizeChanged="ContentView_SizeChanged">
+                    <Grid
+                        x:Name="CaptureLayout"
+                        MaxWidth="1100"
+                        Padding="24,24,24,40"
+                        HorizontalAlignment="Left">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
@@ -72,6 +52,11 @@
                                     TextWrapping="Wrap" />
                             </StackPanel>
                             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                                <Button
+                                    x:Name="OpenSettingsButton"
+                                    Click="OpenSettingsButton_Click">
+                                    <SymbolIcon Symbol="Setting" />
+                                </Button>
                                 <Button
                                     x:Name="CancelButton"
                                     Click="CancelButton_Click"
@@ -171,9 +156,33 @@
                     </Grid>
                 </ScrollViewer>
 
-                <ScrollViewer x:Name="SettingsView" Visibility="Collapsed">
-                    <StackPanel MaxWidth="860" Padding="36,28,36,48" Spacing="24">
-                        <TextBlock x:Name="SettingsPageTitle" FontSize="24" FontWeight="SemiBold" />
+                <ScrollViewer
+                    x:Name="SettingsView"
+                    SizeChanged="ContentView_SizeChanged"
+                    Visibility="Collapsed">
+                    <StackPanel
+                        x:Name="SettingsLayout"
+                        MaxWidth="760"
+                        Padding="24,20,24,48"
+                        HorizontalAlignment="Left"
+                        Spacing="24">
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Button
+                                x:Name="BackToCaptureButton"
+                                Click="BackToCaptureButton_Click">
+                                <SymbolIcon Symbol="Back" />
+                            </Button>
+                            <TextBlock
+                                x:Name="SettingsPageTitle"
+                                Grid.Column="1"
+                                VerticalAlignment="Center"
+                                FontSize="24"
+                                FontWeight="SemiBold" />
+                        </Grid>
 
                         <StackPanel Spacing="10">
                             <TextBlock x:Name="InterfaceSectionTitle" FontSize="18" FontWeight="SemiBold" />
@@ -273,7 +282,6 @@
                         </Button>
                     </StackPanel>
                 </ScrollViewer>
-            </Grid>
-        </NavigationView>
+        </Grid>
     </Grid>
 </Page>

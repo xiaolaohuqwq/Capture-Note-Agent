@@ -57,14 +57,31 @@ public sealed partial class MainPage : Page
         }
     }
 
-    private void AppNavigation_SelectionChanged(
-        NavigationView sender,
-        NavigationViewSelectionChangedEventArgs args)
+    private void OpenSettingsButton_Click(object sender, RoutedEventArgs e)
     {
-        var settingsSelected = (args.SelectedItemContainer as NavigationViewItem)?.Tag?.ToString()
-            == "settings";
-        CaptureView.Visibility = settingsSelected ? Visibility.Collapsed : Visibility.Visible;
-        SettingsView.Visibility = settingsSelected ? Visibility.Visible : Visibility.Collapsed;
+        CaptureView.Visibility = Visibility.Collapsed;
+        SettingsView.Visibility = Visibility.Visible;
+        SettingsView.ChangeView(null, 0, null, true);
+        BackToCaptureButton.Focus(FocusState.Programmatic);
+    }
+
+    private void BackToCaptureButton_Click(object sender, RoutedEventArgs e)
+    {
+        SettingsView.Visibility = Visibility.Collapsed;
+        CaptureView.Visibility = Visibility.Visible;
+        OpenSettingsButton.Focus(FocusState.Programmatic);
+    }
+
+    private void ContentView_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (ReferenceEquals(sender, CaptureView))
+        {
+            CaptureLayout.Width = Math.Min(1100, e.NewSize.Width);
+        }
+        else if (ReferenceEquals(sender, SettingsView))
+        {
+            SettingsLayout.Width = Math.Min(760, e.NewSize.Width);
+        }
     }
 
     private void LanguageBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -615,10 +632,12 @@ public sealed partial class MainPage : Page
             UiStrings.SetLanguage(language);
             SelectTag(LanguageBox, UiStrings.CurrentLanguage);
 
-            CaptureNavigationItem.Content = T("NavigationCapture");
-            SettingsNavigationItem.Content = T("NavigationSettings");
             CapturePageTitle.Text = T("CaptureTitle");
             SettingsPageTitle.Text = T("SettingsTitle");
+            AutomationProperties.SetName(OpenSettingsButton, T("NavigationSettings"));
+            ToolTipService.SetToolTip(OpenSettingsButton, T("NavigationSettings"));
+            AutomationProperties.SetName(BackToCaptureButton, T("NavigationCapture"));
+            ToolTipService.SetToolTip(BackToCaptureButton, T("NavigationCapture"));
             CaptureButtonText.Text = T("Capture");
             AutomationProperties.SetName(CaptureButton, T("Capture"));
             ToolTipService.SetToolTip(CaptureButton, T("Capture"));

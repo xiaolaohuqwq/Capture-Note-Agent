@@ -6,6 +6,7 @@ using CaptureNote_App.Platform.Tray;
 using CaptureNote_App.Services;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Windows.Graphics;
 using WinRT.Interop;
 
 namespace CaptureNote_App;
@@ -23,8 +24,27 @@ public sealed partial class MainWindow : Window
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
         AppWindow.SetIcon("Assets/AppIcon.ico");
+        SetInitialWindowBounds();
         AppWindow.Closing += AppWindow_Closing;
         RootFrame.Navigate(typeof(MainPage));
+    }
+
+    private void SetInitialWindowBounds()
+    {
+        var displayArea = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary);
+        if (displayArea is null)
+        {
+            return;
+        }
+
+        var workArea = displayArea.WorkArea;
+        var width = Math.Min(1100, workArea.Width);
+        var height = Math.Min(760, workArea.Height);
+        AppWindow.MoveAndResize(new RectInt32(
+            workArea.X + ((workArea.Width - width) / 2),
+            workArea.Y + ((workArea.Height - height) / 2),
+            width,
+            height));
     }
 
     public async Task InitializePlatformAsync()
