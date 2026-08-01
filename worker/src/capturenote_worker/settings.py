@@ -5,14 +5,14 @@ import os
 import re
 import uuid
 from pathlib import Path
-from typing import Literal
+from typing import Literal, cast
 from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from .local_data import local_data_root
 from .models import OcrMode
-from .notes import DEFAULT_TEMPLATE, NoteTemplateValidator
+from .notes import DEFAULT_TEMPLATE, NoteTemplateValidator, migrate_legacy_template
 
 DEFAULT_PROMPT = (
     "You turn OCR text from a message screenshot into a concise Chinese note sentence. "
@@ -21,6 +21,9 @@ DEFAULT_PROMPT = (
     'the note body in Markdown; do not add a title or code fence. You must prepend "> " '
     "to the beginning of EVERY single line in your response."
 )
+DEFAULT_OCR_BASE_URL = "https://paddleocr.aistudio-app.com"
+DEFAULT_OCR_ENDPOINT = "/api/v2/ocr/jobs"
+DEFAULT_OCR_URL = f"{DEFAULT_OCR_BASE_URL}{DEFAULT_OCR_ENDPOINT}"
 
 
 class AppSettings(BaseModel):
@@ -31,17 +34,23 @@ class AppSettings(BaseModel):
     ui_language: Literal["zh-CN", "en-US"] = "zh-CN"
     hotkey: str = "Ctrl+Shift+K"
     ocr_mode: OcrMode = OcrMode.PP_OCR_V6
-    ocr_base_url: str = "https://paddleocr.aistudio-app.com"
-    pp_ocr_v6_endpoint: str = "/api/v2/ocr/jobs"
-    paddle_ocr_vl16_endpoint: str = "/api/v2/ocr/jobs"
     ocr_auth_scheme: Literal["Bearer", "token", "X-API-Key", "None"] = "Bearer"
+    simple_ocr_url: str = DEFAULT_OCR_URL
+    context_ocr_url: str = DEFAULT_OCR_URL
+    context_ocr_mode: Literal["PaddleOcrVl16", "Custom"] = "PaddleOcrVl16"
+    context_ocr_auth_scheme: Literal["Bearer", "token", "X-API-Key", "None"] = "Bearer"
+    context_capture_delay_ms: int = Field(default=350, ge=0, le=5000)
     llm_base_url: str = "https://api.deepseek.com"
     llm_model: str = "deepseek-v4-flash"
     llm_prompt: str = DEFAULT_PROMPT
     note_template: str = DEFAULT_TEMPLATE
+    schedule_enabled: bool = True
+    schedule_mode: Literal["Graph", "Custom"] = "Graph"
+    graph_client_id: str = ""
+    schedule_command_template: str = '["todo", "add", "{{message}}"]'
     max_ocr_characters_for_llm: int = Field(default=50_000, ge=100, le=2_000_000)
 
-    @field_validator("ocr_base_url", "llm_base_url")
+    @field_validator("llm_base_url", "simple_ocr_url", "context_ocr_url")
     @classmethod
     def validate_url(cls, value: str) -> str:
         value = value.rstrip("/")
@@ -50,11 +59,11 @@ class AppSettings(BaseModel):
             raise ValueError("must be an absolute HTTP(S) URL")
         return value
 
-    @field_validator("pp_ocr_v6_endpoint", "paddle_ocr_vl16_endpoint")
+    @field_validator("ocr_mode")
     @classmethod
-    def validate_endpoint(cls, value: str) -> str:
-        if not value.startswith("/") or "?" in value or "#" in value:
-            raise ValueError("endpoint must be an absolute URL path")
+    def validate_selected_ocr_mode(cls, value: OcrMode) -> OcrMode:
+        if value == OcrMode.PADDLE_OCR_VL_16:
+            raise ValueError("selection OCR mode only supports PP-OCRv6 or Custom")
         return value
 
     @field_validator("llm_model", "llm_prompt")
@@ -90,6 +99,30 @@ class AppSettings(BaseModel):
         NoteTemplateValidator.validate(value)
         return value
 
+    @field_validator("schedule_command_template")
+    @classmethod
+    def validate_schedule_command(cls, value: str) -> str:
+        try:
+            raw_arguments: object = json.loads(value)
+        except json.JSONDecodeError as exc:
+            raise ValueError("schedule command must be a JSON array") from exc
+        if not isinstance(raw_arguments, list):
+            raise ValueError("schedule command must contain 1 to 32 arguments and {{message}}")
+        raw_items = cast(list[object], raw_arguments)
+        if not 1 <= len(raw_items) <= 32 or not all(
+            isinstance(item, str) and item for item in raw_items
+        ):
+            raise ValueError("schedule command must contain 1 to 32 arguments and {{message}}")
+        arguments = cast(list[str], raw_items)
+        if not any("{{message}}" in item for item in arguments):
+            raise ValueError("schedule command must contain 1 to 32 arguments and {{message}}")
+        if any(
+            "{{" in item.replace("{{message}}", "") or "}}" in item.replace("{{message}}", "")
+            for item in arguments
+        ):
+            raise ValueError("schedule command only supports the {{message}} variable")
+        return value
+
     @model_validator(mode="after")
     def validate_notes_root(self) -> AppSettings:
         if self.notes_root is not None and not self.notes_root.is_absolute():
@@ -119,18 +152,47 @@ class SettingsStore:
                 "PpOcrV6Endpoint": "pp_ocr_v6_endpoint",
                 "PaddleOcrVl16Endpoint": "paddle_ocr_vl16_endpoint",
                 "OcrAuthScheme": "ocr_auth_scheme",
+                "SimpleOcrUrl": "simple_ocr_url",
+                "ContextOcrUrl": "context_ocr_url",
+                "ContextOcrMode": "context_ocr_mode",
+                "ContextOcrAuthScheme": "context_ocr_auth_scheme",
+                "ContextCaptureDelayMs": "context_capture_delay_ms",
                 "LlmProvider": "llm_provider",
                 "LlmBaseUrl": "llm_base_url",
                 "LlmModel": "llm_model",
                 "LlmPrompt": "llm_prompt",
                 "NoteTemplate": "note_template",
+                "ScheduleEnabled": "schedule_enabled",
+                "ScheduleMode": "schedule_mode",
+                "GraphClientId": "graph_client_id",
+                "GraphTenant": "graph_tenant",
+                "ScheduleCommandTemplate": "schedule_command_template",
                 "RequestTimeoutSeconds": "request_timeout_seconds",
                 "MaxOcrCharactersForLlm": "max_ocr_characters_for_llm",
                 "StartWithWindows": "start_with_windows",
             }
             data = {legacy_names.get(key, key): value for key, value in data.items()}
-        for deprecated in ("llm_provider", "request_timeout_seconds", "start_with_windows"):
+        for deprecated in (
+            "graph_tenant",
+            "llm_provider",
+            "request_timeout_seconds",
+            "start_with_windows",
+        ):
             data.pop(deprecated, None)
+        if data.get("ocr_mode") == OcrMode.PADDLE_OCR_VL_16:
+            data["ocr_mode"] = OcrMode.PP_OCR_V6
+        if "note_template" in data:
+            migrated_template = migrate_legacy_template(str(data["note_template"]))
+            data["note_template"] = (
+                migrated_template if migrated_template.strip() else DEFAULT_TEMPLATE
+            )
+        base_url = str(data.pop("ocr_base_url", DEFAULT_OCR_BASE_URL)).rstrip("/")
+        selected_endpoint = str(data.pop("pp_ocr_v6_endpoint", DEFAULT_OCR_ENDPOINT))
+        context_endpoint = str(data.pop("paddle_ocr_vl16_endpoint", DEFAULT_OCR_ENDPOINT))
+        if "simple_ocr_url" not in data:
+            data["simple_ocr_url"] = f"{base_url}/{selected_endpoint.lstrip('/')}"
+        if "context_ocr_url" not in data:
+            data["context_ocr_url"] = f"{base_url}/{context_endpoint.lstrip('/')}"
         return AppSettings.model_validate(data)
 
     def save(self, settings: AppSettings) -> None:

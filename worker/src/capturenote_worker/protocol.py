@@ -17,7 +17,13 @@ from .coordinator import (
     new_pending_job,
 )
 from .logging import SafeLogger
-from .models import CaptureRequest, LlmRuntimeConfig, OcrRuntimeConfig
+from .models import (
+    CaptureRequest,
+    ForegroundWindowContext,
+    LlmRuntimeConfig,
+    NormalizedBounds,
+    OcrRuntimeConfig,
+)
 from .notes import ArtifactPathPolicy, NoteTemplateRenderer
 from .reliability import ManifestStore
 from .settings import AppSettings, SettingsStore
@@ -72,6 +78,8 @@ class PrepareCapturePayload(BaseModel):
     captured_at: datetime
     ocr_model: str = Field(min_length=1, max_length=256)
     llm_model: str = Field(min_length=1, max_length=256)
+    selection_bounds: NormalizedBounds | None = None
+    foreground_window: ForegroundWindowContext | None = None
 
 
 class DiscardJobPayload(BaseModel):
@@ -195,9 +203,10 @@ class WorkerServer:
                 {
                     "summary": "示例摘要",
                     "screenshot_file": "images/sample.png",
+                    "screenshot_fullfile": "images/sample_screen.png",
                     "text_file": "texts/sample.txt",
                     "captured_at": "14:23",
-                    "ocr_model": "PP-OCRv6",
+                    "favicon": "![](images/context/avatar.png)",
                 },
             )
             return {"preview": rendered}
@@ -239,8 +248,12 @@ class WorkerServer:
                 ocr_model=prepare.ocr_model,
                 llm_model=prepare.llm_model,
                 screenshot_path=prepared.screenshot_path,
+                context_screenshot_path=prepared.context_screenshot_path,
                 text_path=prepared.text_path,
+                context_text_path=prepared.context_text_path,
                 note_path=prepared.note_path,
+                selection_bounds=prepare.selection_bounds,
+                foreground_window=prepare.foreground_window,
             )
             self._manifests.save(job)
             return prepared.model_dump(mode="json")

@@ -22,7 +22,10 @@ def test_paths_use_capture_date_and_forward_slashes(tmp_path: Path) -> None:
     assert result.note_path.name == "2026-07-30.md"
     assert result.screenshot_path.name == "2026-07-30_23-59-59_a1b2c3.png"
     assert result.screenshot_file == "images/2026-07-30_23-59-59_a1b2c3.png"
+    assert result.context_screenshot_file == ("images/2026-07-30_23-59-59_a1b2c3_screen.png")
     assert result.text_file == "texts/2026-07-30_23-59-59_a1b2c3.txt"
+    assert result.context_text_file == "texts/2026-07-30_23-59-59_a1b2c3_screen.md"
+    assert result.context_assets_directory == tmp_path / "\u4e2d\u6587 notes" / "images" / "context"
 
 
 def test_collision_gets_new_job_id(tmp_path: Path) -> None:
@@ -38,13 +41,13 @@ def test_collision_gets_new_job_id(tmp_path: Path) -> None:
 
 
 def test_template_is_strict_literal_and_has_one_final_newline() -> None:
-    template = "{{summary}} / {{ocr_model}}\n\n"
+    template = "{{summary}} / {{text_file}}\n\n"
     rendered = NoteTemplateRenderer.render(
         template,
-        {"summary": "literal {{ocr_model}}", "ocr_model": "PP-OCRv6"},
+        {"summary": "literal {{text_file}}", "text_file": "texts/note.txt"},
     )
 
-    assert rendered == "literal {{ocr_model}} / PP-OCRv6\n"
+    assert rendered == "literal {{text_file}} / texts/note.txt\n"
     with pytest.raises(ValueError, match="unknown"):
         NoteTemplateValidator.validate("{{does_not_exist}}")
     with pytest.raises(ValueError, match="malformed"):

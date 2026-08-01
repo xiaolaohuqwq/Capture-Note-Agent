@@ -46,20 +46,37 @@ public sealed record PrepareCaptureRequest(
     string NotesRoot,
     DateTimeOffset CapturedAt,
     string OcrModel,
-    string LlmModel);
+    string LlmModel,
+    NormalizedBounds? SelectionBounds = null,
+    ForegroundWindowContext? ForegroundWindow = null);
+
+public sealed record NormalizedBounds(
+    double Left,
+    double Top,
+    double Width,
+    double Height);
+
+public sealed record ForegroundWindowContext(
+    string ProcessName,
+    string Title,
+    NormalizedBounds Bounds);
 
 public sealed record PreparedCapture(
     string JobId,
     DateTimeOffset CapturedAt,
     string ScreenshotPath,
+    string ContextScreenshotPath,
     string TextPath,
+    string ContextTextPath,
     string NotePath,
     string ScreenshotFile,
-    string TextFile);
+    string ContextScreenshotFile,
+    string TextFile,
+    string ContextTextFile,
+    string ContextAssetsDirectory);
 
 public sealed class WorkerOperationException(string code, string message)
     : Exception(message)
 {
     public string Code { get; } = code;
 }
-

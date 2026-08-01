@@ -1,3 +1,4 @@
+using CaptureNote.Host.Graph;
 using CaptureNote.Host.Worker;
 using CaptureNote_App.Platform.Hotkeys;
 using CaptureNote_App.Platform.ScreenCapture;
@@ -50,10 +51,12 @@ public sealed partial class MainWindow : Window
         var handle = WindowNative.GetWindowHandle(this);
         _hotkey = new GlobalHotkeyService(handle);
         _worker = new JsonlWorkerClient(CreateWorkerOptions());
+        var secrets = new WindowsCredentialManagerSecretStore();
         var services = new AppServices(
             _worker,
             new WindowsScreenCaptureService(),
-            new WindowsCredentialManagerSecretStore(),
+            secrets,
+            new MicrosoftGraphTodoService(new HttpClient(), secrets),
             _hotkey,
             handle,
             MinimizeForCapture,

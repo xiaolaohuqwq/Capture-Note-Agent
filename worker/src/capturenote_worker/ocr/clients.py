@@ -13,7 +13,7 @@ import httpx
 
 from capturenote_worker.http import ProviderError, raise_redacted, request_with_retry
 from capturenote_worker.logging import SafeLogger
-from capturenote_worker.models import OcrDocument
+from capturenote_worker.models import OcrAsset, OcrDocument
 
 from .normalize import normalize_pp_ocr_v6, normalize_vl16
 
@@ -62,9 +62,56 @@ class _PaddleClient:
     async def recognize(self, png_path: Path) -> OcrDocument:
         png = await _read_png(png_path)
         if self._is_hosted_jobs_api:
-            return await self._recognize_hosted(png_path.name, png)
+            document = await self._recognize_hosted(png_path.name, png)
+            return await self._hydrate_assets(document)
 
-        return await self._recognize_self_hosted(png)
+        document = await self._recognize_self_hosted(png)
+        return await self._hydrate_assets(document)
+
+    async def _hydrate_assets(self, document: OcrDocument) -> OcrDocument:
+        hydrated: list[OcrAsset] = []
+        for asset in document.assets:
+            if asset.data_base64 is not None or asset.url is None:
+                hydrated.append(asset)
+                continue
+            started = time.perf_counter()
+            try:
+                response = await self._client.get(asset.url)
+            except httpx.HTTPError:
+                self._log_asset_skip(document.request_id, started)
+                continue
+            if not response.is_success or len(response.content) > 10 * 1024 * 1024:
+                self._log_asset_skip(document.request_id, started, response.status_code)
+                continue
+            media_type = _detect_image_media_type(response.content)
+            if media_type is None:
+                self._log_asset_skip(document.request_id, started, response.status_code)
+                continue
+            hydrated.append(
+                asset.model_copy(
+                    update={
+                        "media_type": media_type,
+                        "data_base64": base64.b64encode(response.content).decode("ascii"),
+                    }
+                )
+            )
+        return document.model_copy(update={"assets": hydrated})
+
+    def _log_asset_skip(
+        self,
+        request_id: str | None,
+        started: float,
+        status: int | None = None,
+    ) -> None:
+        if self._logger is None:
+            return
+        self._logger.write(
+            "ocr_asset_skipped",
+            request_id=request_id or "",
+            stage="OCR",
+            status=status,
+            duration_ms=round((time.perf_counter() - started) * 1000),
+        )
 
     async def _recognize_self_hosted(self, png: bytes) -> OcrDocument:
         payload: dict[str, object] = {
@@ -196,6 +243,7 @@ class _PaddleClient:
             blocks=[block for document in documents for block in document.blocks],
             model=self.model,
             request_id=job_id,
+            assets=[asset for document in documents for asset in document.assets],
         )
 
     def _raise_for_status(
@@ -248,6 +296,16 @@ class _PaddleClient:
             duration_ms=round((time.perf_counter() - started) * 1000),
             retry_count=int(response.extensions.get("capturenote_retry_count", 0)),
         )
+
+
+def _detect_image_media_type(content: bytes) -> str | None:
+    if content.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if content.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if len(content) >= 12 and content.startswith(b"RIFF") and content[8:12] == b"WEBP":
+        return "image/webp"
+    return None
 
 
 async def _read_png(path: Path) -> bytes:

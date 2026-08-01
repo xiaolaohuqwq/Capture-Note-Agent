@@ -3,15 +3,35 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 
-DEFAULT_TEMPLATE = """> [!NOTE] {{captured_at}}
+DEFAULT_TEMPLATE = """> [!NOTE] {{favicon}} {{captured_at}}
 {{summary}}
 > [shot]({{screenshot_file}}) [text]({{text_file}})
 """
 
 SUPPORTED_VARIABLES = frozenset(
-    {"summary", "screenshot_file", "text_file", "captured_at", "ocr_model"}
+    {
+        "captured_at",
+        "summary",
+        "screenshot_file",
+        "screenshot_fullfile",
+        "text_file",
+        "favicon",
+    }
 )
 _VARIABLE = re.compile(r"{{\s*([A-Za-z_][A-Za-z0-9_]*)\s*}}")
+
+
+def migrate_legacy_template(template: str) -> str:
+    replacements = {
+        "context_screenshot_file": "screenshot_fullfile",
+        "favicon_file": "favicon",
+    }
+
+    def replace(match: re.Match[str]) -> str:
+        name = replacements.get(match.group(1), match.group(1))
+        return f"{{{{{name}}}}}" if name in SUPPORTED_VARIABLES else ""
+
+    return _VARIABLE.sub(replace, template)
 
 
 class NoteTemplateValidator:

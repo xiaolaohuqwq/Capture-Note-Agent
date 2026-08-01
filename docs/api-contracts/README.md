@@ -15,7 +15,7 @@ Both `PP-OCRv6` and `PaddleOCR-VL-1.6` use this asynchronous contract:
 - Completed result location: `data.resultUrl.jsonUrl`
 - Result: newline-delimited JSON fetched from that URL
 
-The PP-OCRv6 example disables document orientation classification, document unwarping, and text-line orientation. The PaddleOCR-VL-1.6 example disables document orientation classification, document unwarping, and chart recognition. CaptureNoteAgent sends those exact verified optional fields and does not download the example's derivative OCR/layout images.
+The PP-OCRv6 example disables document orientation classification, document unwarping, and text-line orientation. The PaddleOCR-VL-1.6 example disables document orientation classification, document unwarping, and chart recognition. CaptureNoteAgent sends those exact verified optional fields. It parses both the official `markdown.images` and `outputImages` mappings. Inline Base64 assets are decoded locally; URL assets are downloaded with a 10 MiB per-image limit. An unavailable, oversized, or non-image optional asset is skipped without discarding successful OCR text. Saved assets remain under the selected notes directory.
 
 The hosted implementation applies bounded HTTP retries to submission, polling, and result download; the configured request timeout also bounds the polling period. Canceling CaptureNoteAgent polling does not prove that the remote job was canceled, so the provider may still finish or bill that submitted job.
 

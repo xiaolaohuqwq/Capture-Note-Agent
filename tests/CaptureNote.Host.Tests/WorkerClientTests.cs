@@ -423,7 +423,21 @@ public sealed class WorkerClientTests
             }
             else if (path == "/chat/completions")
             {
-                body = "{\"id\":\"local-llm\",\"choices\":[{\"message\":{\"content\":\"harmless summary\"}}]}";
+                var decision = JsonSerializer.Serialize(new
+                {
+                    summary = "harmless summary",
+                    scene_type = "Other",
+                    url = string.Empty,
+                    favicon_asset = string.Empty,
+                    speaker_avatar_asset = string.Empty,
+                    chat_name = string.Empty,
+                    schedule_message = string.Empty,
+                });
+                body = JsonSerializer.Serialize(new
+                {
+                    id = "local-llm",
+                    choices = new[] { new { message = new { content = decision } } },
+                });
             }
             else
             {

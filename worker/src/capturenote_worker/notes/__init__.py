@@ -1,5 +1,10 @@
 from .paths import ArtifactPathPolicy
-from .templates import DEFAULT_TEMPLATE, NoteTemplateRenderer, NoteTemplateValidator
+from .templates import (
+    DEFAULT_TEMPLATE,
+    NoteTemplateRenderer,
+    NoteTemplateValidator,
+    migrate_legacy_template,
+)
 from .writer import NoteWriter
 
 __all__ = [
@@ -8,4 +13,5 @@ __all__ = [
     "NoteTemplateRenderer",
     "NoteTemplateValidator",
     "NoteWriter",
+    "migrate_legacy_template",
 ]

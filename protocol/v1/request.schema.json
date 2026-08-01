@@ -55,7 +55,13 @@
             "notes_root": { "type": "string", "minLength": 1 },
             "captured_at": { "type": "string", "format": "date-time" },
             "ocr_model": { "type": "string", "minLength": 1, "maxLength": 256 },
-            "llm_model": { "type": "string", "minLength": 1, "maxLength": 256 }
+            "llm_model": { "type": "string", "minLength": 1, "maxLength": 256 },
+            "selection_bounds": {
+              "anyOf": [{ "$ref": "#/$defs/normalized_bounds" }, { "type": "null" }]
+            },
+            "foreground_window": {
+              "anyOf": [{ "$ref": "#/$defs/foreground_window" }, { "type": "null" }]
+            }
           }
         }
       }
@@ -92,9 +98,11 @@
           "properties": {
             "job_id": { "type": "string", "minLength": 6, "maxLength": 64 },
             "ocr": { "$ref": "#/$defs/ocr" },
+            "context_ocr": { "$ref": "#/$defs/ocr" },
             "llm": { "$ref": "#/$defs/llm" },
             "prompt": { "type": "string" },
             "note_template": { "type": "string" },
+            "schedule": { "$ref": "#/$defs/schedule" },
             "max_ocr_characters_for_llm": { "type": "integer", "minimum": 100, "maximum": 2000000 }
           }
         }
@@ -137,12 +145,33 @@
   ],
   "$defs": {
     "empty": { "type": "object", "maxProperties": 0 },
+    "normalized_bounds": {
+      "type": "object",
+      "required": ["left", "top", "width", "height"],
+      "additionalProperties": false,
+      "properties": {
+        "left": { "type": "number", "minimum": 0, "maximum": 1 },
+        "top": { "type": "number", "minimum": 0, "maximum": 1 },
+        "width": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+        "height": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 }
+      }
+    },
+    "foreground_window": {
+      "type": "object",
+      "required": ["process_name", "title", "bounds"],
+      "additionalProperties": false,
+      "properties": {
+        "process_name": { "type": "string", "maxLength": 256 },
+        "title": { "type": "string", "maxLength": 4096 },
+        "bounds": { "$ref": "#/$defs/normalized_bounds" }
+      }
+    },
     "ocr": {
       "type": "object",
       "required": ["base_url", "endpoint"],
       "additionalProperties": false,
       "properties": {
-        "mode": { "enum": ["PpOcrV6", "PaddleOcrVl16"] },
+        "mode": { "enum": ["PpOcrV6", "PaddleOcrVl16", "Custom"] },
         "base_url": { "type": "string", "format": "uri" },
         "endpoint": { "type": "string", "pattern": "^/[^?#]*$" },
         "api_key": { "type": "string" },
@@ -161,6 +190,16 @@
         "timeout_seconds": { "type": "number", "minimum": 5, "maximum": 300 }
       }
     },
+    "schedule": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "mode": { "enum": ["Graph", "Custom"] },
+        "command_template": { "type": "string" },
+        "timeout_seconds": { "type": "number", "minimum": 1, "maximum": 300 }
+      }
+    },
     "settings": {
       "type": "object",
       "additionalProperties": false,
@@ -168,19 +207,26 @@
         "schema_version": { "const": 1 },
         "notes_root": { "type": ["string", "null"] },
         "hotkey": { "type": "string" },
-        "ocr_mode": { "enum": ["PpOcrV6", "PaddleOcrVl16"] },
-        "ocr_base_url": { "type": "string", "format": "uri" },
-        "pp_ocr_v6_endpoint": { "type": "string" },
-        "paddle_ocr_vl16_endpoint": { "type": "string" },
+        "ui_language": { "enum": ["zh-CN", "en-US"] },
+        "ocr_mode": { "enum": ["PpOcrV6", "Custom"] },
         "ocr_auth_scheme": { "enum": ["Bearer", "token", "X-API-Key", "None"] },
-        "llm_provider": { "enum": ["DeepSeek", "Custom"] },
+        "simple_ocr_url": { "type": "string", "format": "uri" },
+        "context_ocr_url": { "type": "string", "format": "uri" },
+        "context_ocr_mode": { "enum": ["PaddleOcrVl16", "Custom"] },
+        "context_ocr_auth_scheme": {
+          "type": "string",
+          "enum": ["Bearer", "token", "X-API-Key", "None"]
+        },
+        "context_capture_delay_ms": { "type": "integer", "minimum": 0, "maximum": 5000 },
         "llm_base_url": { "type": "string", "format": "uri" },
         "llm_model": { "type": "string" },
         "llm_prompt": { "type": "string" },
         "note_template": { "type": "string" },
-        "request_timeout_seconds": { "type": "integer", "minimum": 5, "maximum": 300 },
-        "max_ocr_characters_for_llm": { "type": "integer", "minimum": 100, "maximum": 2000000 },
-        "start_with_windows": { "type": "boolean" }
+        "schedule_enabled": { "type": "boolean" },
+        "schedule_mode": { "enum": ["Graph", "Custom"] },
+        "graph_client_id": { "type": "string" },
+        "schedule_command_template": { "type": "string" },
+        "max_ocr_characters_for_llm": { "type": "integer", "minimum": 100, "maximum": 2000000 }
       }
     }
   }

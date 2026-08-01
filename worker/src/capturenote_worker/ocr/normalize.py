@@ -4,7 +4,7 @@ from collections.abc import Iterable, Mapping
 from typing import cast
 
 from capturenote_worker.http import ProviderError
-from capturenote_worker.models import OcrBlock, OcrDocument
+from capturenote_worker.models import OcrAsset, OcrBlock, OcrDocument
 
 
 def _request_id(data: Mapping[str, object]) -> str | None:
@@ -117,8 +117,18 @@ def normalize_pp_ocr_v6(data: Mapping[str, object], model: str = "PP-OCRv6") -> 
 
 
 def normalize_vl16(data: Mapping[str, object], model: str = "PaddleOCR-VL-1.6") -> OcrDocument:
+    headers: list[str] = []
     candidates: list[str] = []
     for node in _walk(data):
+        label = node.get("block_label") or node.get("blockLabel")
+        content = node.get("block_content") or node.get("blockContent")
+        if (
+            isinstance(label, str)
+            and label.casefold() == "header"
+            and isinstance(content, str)
+            and content.strip()
+        ):
+            headers.append(content)
         markdown = node.get("markdown")
         if isinstance(markdown, str):
             candidates.append(markdown)
@@ -130,10 +140,11 @@ def normalize_vl16(data: Mapping[str, object], model: str = "PaddleOCR-VL-1.6") 
             candidate = node.get(key)
             if isinstance(candidate, str):
                 candidates.append(candidate)
-    normalized = [
-        "\n".join(line.rstrip() for line in item.strip().splitlines()) for item in candidates
-    ]
-    plain_text = "\n\n".join(item for item in normalized if item).strip()
+    normalized = (
+        "\n".join(line.rstrip() for line in item.strip().splitlines())
+        for item in [*headers, *candidates]
+    )
+    plain_text = "\n\n".join(dict.fromkeys(item for item in normalized if item)).strip()
     if not plain_text:
         return normalize_pp_ocr_v6(data, model=model)
     return OcrDocument(
@@ -141,7 +152,84 @@ def normalize_vl16(data: Mapping[str, object], model: str = "PaddleOCR-VL-1.6") 
         blocks=[OcrBlock(text=plain_text)],
         model=model,
         request_id=_request_id(data),
+        assets=_extract_assets(data),
     )
+
+
+def _extract_assets(data: Mapping[str, object]) -> list[OcrAsset]:
+    assets: list[OcrAsset] = []
+    seen: set[str] = set()
+    for node in _walk(data):
+        for field in ("images", "outputImages"):
+            images = _as_string_mapping(node.get(field))
+            if images is None:
+                continue
+            for raw_name, value in images.items():
+                name = raw_name.strip()
+                if not name or name in seen:
+                    continue
+                asset = _parse_asset(name, value)
+                if asset is not None:
+                    assets.append(asset)
+                    seen.add(name)
+    return assets
+
+
+def _parse_asset(name: str, value: object) -> OcrAsset | None:
+    media_type = _media_type_from_name(name)
+    data_base64: str | None = None
+    url: str | None = None
+    bounds = None
+
+    if isinstance(value, str):
+        data_base64, url, media_type = _parse_asset_string(value, media_type)
+    else:
+        mapping = _as_string_mapping(value)
+        if mapping is None:
+            return None
+        bounds = _bounds(mapping.get("bounds") or mapping.get("bbox") or mapping.get("box"))
+        declared_type = mapping.get("media_type") or mapping.get("mime_type")
+        if isinstance(declared_type, str) and declared_type.startswith("image/"):
+            media_type = declared_type
+        for key in ("data", "base64", "image", "image_base64", "url", "path"):
+            candidate = mapping.get(key)
+            if isinstance(candidate, str) and candidate.strip():
+                data_base64, url, media_type = _parse_asset_string(candidate, media_type)
+                if data_base64 is not None or url is not None:
+                    break
+
+    if data_base64 is None and url is None:
+        return None
+    return OcrAsset(
+        name=name,
+        media_type=media_type,
+        data_base64=data_base64,
+        url=url,
+        bounds=bounds,
+    )
+
+
+def _parse_asset_string(value: str, fallback_media_type: str) -> tuple[str | None, str | None, str]:
+    stripped = value.strip()
+    if stripped.startswith("data:image/") and ";base64," in stripped:
+        header, encoded = stripped.split(",", 1)
+        return encoded, None, header[5:].split(";", 1)[0]
+    if stripped.startswith(("https://", "http://")):
+        return None, stripped, fallback_media_type
+    if len(stripped) >= 32 and all(
+        character.isalnum() or character in "+/=_-\r\n" for character in stripped
+    ):
+        return stripped, None, fallback_media_type
+    return None, None, fallback_media_type
+
+
+def _media_type_from_name(name: str) -> str:
+    lowered = name.lower()
+    if lowered.endswith((".jpg", ".jpeg")):
+        return "image/jpeg"
+    if lowered.endswith(".webp"):
+        return "image/webp"
+    return "image/png"
 
 
 def _as_string_mapping(value: object) -> Mapping[str, object] | None:

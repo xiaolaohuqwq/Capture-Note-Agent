@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 from pathlib import Path
 
@@ -8,6 +9,7 @@ import httpx
 import pytest
 import respx
 
+from capturenote_worker.logging import SafeLogger
 from capturenote_worker.ocr import (
     PaddleOcrVl16Client,
     PpOcrV6Client,
@@ -45,6 +47,164 @@ def test_vl_preserves_meaningful_blank_lines_and_trims_trailing_space() -> None:
     document = normalize_vl16(fixture)
 
     assert document.plain_text == "Title\n\nBody"
+
+
+def test_vl_prepends_structured_header_content() -> None:
+    fixture = {
+        "result": {
+            "layoutParsingResults": [
+                {
+                    "markdown": {"text": "Page body"},
+                    "parsing_res_list": [
+                        {
+                            "block_label": "header",
+                            "block_content": (
+                                "https://my.feishu.cn/wiki/KNh5wPCxGi1qpYkK4nGcojabnbDb"
+                            ),
+                        },
+                        {"block_label": "text", "block_content": "Page body"},
+                    ],
+                }
+            ]
+        }
+    }
+
+    document = normalize_vl16(fixture)
+
+    assert document.plain_text == (
+        "https://my.feishu.cn/wiki/KNh5wPCxGi1qpYkK4nGcojabnbDb\n\nPage body"
+    )
+
+
+def test_vl_extracts_markdown_image_assets() -> None:
+    fixture = {
+        "result": {
+            "layoutParsingResults": [
+                {
+                    "markdown": {
+                        "text": "# Chat\n\n![](avatar.png)",
+                        "images": {
+                            "avatar.png": {
+                                "base64": "aGVsbG8gaGVsbG8gaGVsbG8gaGVsbG8=",
+                                "mime_type": "image/png",
+                                "bbox": [10, 20, 30, 40],
+                            }
+                        },
+                    }
+                }
+            ]
+        }
+    }
+
+    document = normalize_vl16(fixture)
+
+    assert len(document.assets) == 1
+    assert document.assets[0].name == "avatar.png"
+    assert document.assets[0].data_base64 == "aGVsbG8gaGVsbG8gaGVsbG8gaGVsbG8="
+    assert document.assets[0].bounds == (10, 20, 30, 40)
+
+
+def test_vl_extracts_official_output_images() -> None:
+    fixture: dict[str, object] = {
+        "result": {
+            "layoutParsingResults": [
+                {
+                    "markdown": {"text": "Page", "images": {}},
+                    "outputImages": {
+                        "layout_visualization.jpg": "aGVsbG8gaGVsbG8gaGVsbG8gaGVsbG8="
+                    },
+                }
+            ]
+        }
+    }
+
+    document = normalize_vl16(fixture)
+
+    assert [asset.name for asset in document.assets] == ["layout_visualization.jpg"]
+    assert document.assets[0].media_type == "image/jpeg"
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_vl_keeps_text_when_optional_asset_is_not_an_image(tmp_path: Path) -> None:
+    png = tmp_path / "sample.png"
+    png.write_bytes(b"\x89PNG\r\n\x1a\nfixture")
+    respx.post("https://ocr.test/layout-parsing").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "requestId": "sanitized-request",
+                "result": {
+                    "markdown": {"text": "recognized text"},
+                    "outputImages": {"avatar.png": "https://assets.test/avatar.png"},
+                },
+            },
+        )
+    )
+    respx.get("https://assets.test/avatar.png").mock(
+        return_value=httpx.Response(
+            200,
+            text="asset unavailable",
+            headers={"Content-Type": "text/plain"},
+        )
+    )
+    log_root = tmp_path / "logs"
+    client = PaddleOcrVl16Client(
+        base_url="https://ocr.test",
+        endpoint="/layout-parsing",
+        api_key="secret-token",
+        logger=SafeLogger(log_root),
+    )
+    try:
+        document = await client.recognize(png)
+    finally:
+        await client.aclose()
+
+    assert document.plain_text == "recognized text"
+    assert document.assets == []
+    assert '"category":"ocr_asset_skipped"' in next(log_root.glob("*.jsonl")).read_text(
+        encoding="utf-8"
+    )
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_vl_accepts_image_bytes_with_generic_content_type(tmp_path: Path) -> None:
+    png = tmp_path / "sample.png"
+    png.write_bytes(b"\x89PNG\r\n\x1a\nfixture")
+    respx.post("https://ocr.test/layout-parsing").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "result": {
+                    "markdown": {"text": "recognized text"},
+                    "outputImages": {"layout": "https://assets.test/layout"},
+                }
+            },
+        )
+    )
+    image = b"\xff\xd8\xff\xe0" + b"image-bytes"
+    respx.get("https://assets.test/layout").mock(
+        return_value=httpx.Response(
+            200,
+            content=image,
+            headers={"Content-Type": "application/octet-stream"},
+        )
+    )
+    client = PaddleOcrVl16Client(
+        base_url="https://ocr.test",
+        endpoint="/layout-parsing",
+        api_key="secret-token",
+    )
+    try:
+        document = await client.recognize(png)
+    finally:
+        await client.aclose()
+
+    assert document.plain_text == "recognized text"
+    assert len(document.assets) == 1
+    assert document.assets[0].media_type == "image/jpeg"
+    assert base64.b64decode(document.assets[0].data_base64 or "") == image
 
 
 @pytest.mark.asyncio

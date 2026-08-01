@@ -80,6 +80,24 @@ def test_checked_in_protocol_examples_validate() -> None:
     )
 
 
+def test_template_preview_uses_chat_avatar_image_for_favicon(tmp_path: Path) -> None:
+    root = Path(__file__).parents[1]
+    request = json.dumps(
+        {
+            "version": 1,
+            "request_id": "preview-avatar",
+            "method": "preview_template",
+            "payload": {"template": "{{favicon}}"},
+        }
+    )
+
+    result = _run_worker(root, tmp_path, [request])
+
+    events = [json.loads(line) for line in result.stdout.splitlines()]
+    preview = next(event for event in events if event.get("request_id") == "preview-avatar")
+    assert preview["payload"]["preview"] == "![](images/context/avatar.png)\n"
+
+
 def test_oversized_line_is_discarded_and_next_request_still_works(tmp_path: Path) -> None:
     root = Path(__file__).parents[1]
     oversized = "{" + ("x" * MAX_MESSAGE_BYTES) + "}"

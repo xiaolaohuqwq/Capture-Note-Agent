@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Text.Json;
+using CaptureNote.Host.Graph;
 using CaptureNote.Host.Protocol;
 using CaptureNote.Host.Settings;
 using CaptureNote_App.Services;
@@ -9,6 +10,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage.Pickers;
 using Windows.System;
 using Windows.UI.Core;
@@ -30,7 +32,11 @@ public sealed partial class MainPage : Page
     private bool _applyingLanguage;
     private bool _populatingSettings;
     private bool _ocrKeyConfigured;
+    private bool _contextOcrKeyConfigured;
     private bool _llmKeyConfigured;
+    private bool _graphSignedIn;
+    private string _graphDeviceCode = string.Empty;
+    private string _lastScheduleMessage = string.Empty;
 
     public MainPage()
     {
@@ -51,6 +57,7 @@ public sealed partial class MainPage : Page
             _settings = await services.Worker.RequestAsync<AppSettings>("get_settings", new { });
             PopulateSettings(_settings);
             await RefreshSecretStatusAsync();
+            await RefreshGraphStatusAsync();
             RegisterHotkey(_settings.Hotkey);
             await RefreshPendingJobsAsync();
             SetStatus(_settings.NotesRoot is null ? "StatusChooseNotes" : "StatusReady");
@@ -106,8 +113,7 @@ public sealed partial class MainPage : Page
     {
         if (!_populatingSettings && OcrBaseUrlBox is not null && OcrAuthBox is not null)
         {
-            var mode = SelectedTag(OcrModeBox);
-            if (mode != "Custom")
+            if (SelectedTag(OcrModeBox) != "Custom")
             {
                 OcrBaseUrlBox.Text = "https://paddleocr.aistudio-app.com/api/v2/ocr/jobs";
                 SelectTag(OcrAuthBox, "Bearer");
@@ -117,8 +123,32 @@ public sealed partial class MainPage : Page
         UpdateConditionalSettings();
     }
 
+    private void ContextOcrModeBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_populatingSettings && ContextOcrUrlBox is not null && ContextOcrAuthBox is not null)
+        {
+            var mode = SelectedTag(ContextOcrModeBox);
+            if (mode != "Custom")
+            {
+                ContextOcrUrlBox.Text = "https://paddleocr.aistudio-app.com/api/v2/ocr/jobs";
+                SelectTag(ContextOcrAuthBox, "Bearer");
+            }
+        }
+
+        UpdateConditionalSettings();
+    }
+
     private void OcrAuthBox_SelectionChanged(object sender, SelectionChangedEventArgs e) =>
         UpdateConditionalSettings();
+
+    private void ContextOcrAuthBox_SelectionChanged(object sender, SelectionChangedEventArgs e) =>
+        UpdateConditionalSettings();
+
+    private void ScheduleModeBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        UpdateScheduleSettings();
+        _ = RefreshGraphStatusAsync();
+    }
 
     private void HotkeyBox_KeyDown(object sender, KeyRoutedEventArgs e)
     {
@@ -158,19 +188,27 @@ public sealed partial class MainPage : Page
     private void UpdateConditionalSettings()
     {
         if (OcrCredentialPanel is null
+            || ContextOcrCredentialPanel is null
             || OcrBaseUrlBox is null
-            || OcrAuthBox is null)
+            || OcrAuthBox is null
+            || ContextOcrAuthBox is null)
         {
             return;
         }
 
-        var mode = SelectedTag(OcrModeBox);
-        var isCustom = mode == "Custom";
-        OcrBaseUrlBox.IsEnabled = isCustom;
-        OcrAuthBox.IsEnabled = isCustom;
+        var selectedIsCustom = SelectedTag(OcrModeBox) == "Custom";
+        OcrBaseUrlBox.IsEnabled = selectedIsCustom;
+        OcrAuthBox.IsEnabled = selectedIsCustom;
         OcrCredentialPanel.Visibility = SelectedTag(OcrAuthBox) == "None"
             ? Visibility.Collapsed
             : Visibility.Visible;
+        var contextIsCustom = SelectedTag(ContextOcrModeBox) == "Custom";
+        ContextOcrUrlBox.IsEnabled = contextIsCustom;
+        ContextOcrAuthBox.IsEnabled = contextIsCustom;
+        ContextOcrCredentialPanel.Visibility = SelectedTag(ContextOcrAuthBox) == "None"
+            ? Visibility.Collapsed
+            : Visibility.Visible;
+        UpdateScheduleSettings();
     }
 
     private async void CaptureButton_Click(object sender, RoutedEventArgs e) =>
@@ -208,8 +246,10 @@ public sealed partial class MainPage : Page
             if (retryJobId is null)
             {
                 _services.MinimizeWindow();
-                var image = await _services.ScreenCapture.CaptureRegionAsync(cancellationToken);
-                if (image is null)
+                var images = await _services.ScreenCapture.CaptureAsync(
+                    TimeSpan.FromMilliseconds(_settings.ContextCaptureDelayMs),
+                    cancellationToken);
+                if (images is null)
                 {
                     if (restoreWindow)
                     {
@@ -232,9 +272,12 @@ public sealed partial class MainPage : Page
                         _settings.NotesRoot,
                         DateTimeOffset.Now,
                         SelectedOcrDisplayName(),
-                        _settings.LlmModel),
+                        _settings.LlmModel,
+                        images.SelectionBounds,
+                        images.ForegroundWindow),
                     cancellationToken);
-                await WriteNewFileAsync(prepared.ScreenshotPath, image.PngBytes);
+                await WriteNewFileAsync(prepared.ContextScreenshotPath, images.Context.PngBytes);
+                await WriteNewFileAsync(prepared.ScreenshotPath, images.Region.PngBytes);
                 jobId = prepared.JobId;
                 UpdateProgress("Captured");
             }
@@ -248,10 +291,18 @@ public sealed partial class MainPage : Page
             DiscardButton.IsEnabled = false;
             SetStatus("StatusProcessing");
             var ocrKey = await _services.Secrets.GetAsync("ocr-api-key") ?? string.Empty;
+            var contextOcrKey = await _services.Secrets.GetAsync("context-ocr-api-key")
+                ?? ocrKey;
             var llmKey = await _services.Secrets.GetAsync("llm-api-key") ?? string.Empty;
             if (_settings.OcrAuthScheme != "None" && string.IsNullOrWhiteSpace(ocrKey))
             {
                 throw new InvalidOperationException(T("OcrKeyRequired"));
+            }
+
+            if (_settings.ContextOcrAuthScheme != "None"
+                && string.IsNullOrWhiteSpace(contextOcrKey))
+            {
+                throw new InvalidOperationException(T("ContextOcrKeyRequired"));
             }
 
             if (string.IsNullOrWhiteSpace(llmKey))
@@ -262,25 +313,38 @@ public sealed partial class MainPage : Page
             _pendingJobs.TryGetValue(jobId, out var pendingJob);
             var jobOcrMode = pendingJob?.OcrModel switch
             {
-                "PaddleOCR-VL-1.6" => "PaddleOcrVl16",
                 "Custom" => "Custom",
-                null => _settings.OcrMode,
+                null => "PpOcrV6",
                 _ => "PpOcrV6",
             };
             var jobLlmModel = pendingJob?.LlmModel ?? _settings.LlmModel;
-            var endpoint = jobOcrMode == "PaddleOcrVl16"
-                ? _settings.PaddleOcrVl16Endpoint
-                : _settings.PpOcrV6Endpoint;
+            if (!TrySplitOcrUrl(_settings.SimpleOcrUrl, out var simpleBaseUrl, out var simpleEndpoint)
+                || !TrySplitOcrUrl(
+                    _settings.ContextOcrUrl,
+                    out var contextBaseUrl,
+                    out var contextEndpoint))
+            {
+                throw new InvalidOperationException(T("InvalidOcrUrl"));
+            }
             var payload = new Dictionary<string, object>
             {
                 ["job_id"] = jobId,
                 ["ocr"] = new Dictionary<string, object>
                 {
                     ["mode"] = jobOcrMode,
-                    ["base_url"] = _settings.OcrBaseUrl,
-                    ["endpoint"] = endpoint,
+                    ["base_url"] = simpleBaseUrl,
+                    ["endpoint"] = simpleEndpoint,
                     ["api_key"] = ocrKey,
                     ["auth_scheme"] = _settings.OcrAuthScheme,
+                    ["timeout_seconds"] = AppSettings.DefaultRequestTimeoutSeconds,
+                },
+                ["context_ocr"] = new Dictionary<string, object>
+                {
+                    ["mode"] = _settings.ContextOcrMode,
+                    ["base_url"] = contextBaseUrl,
+                    ["endpoint"] = contextEndpoint,
+                    ["api_key"] = contextOcrKey,
+                    ["auth_scheme"] = _settings.ContextOcrAuthScheme,
                     ["timeout_seconds"] = AppSettings.DefaultRequestTimeoutSeconds,
                 },
                 ["llm"] = new Dictionary<string, object>
@@ -292,9 +356,19 @@ public sealed partial class MainPage : Page
                 },
                 ["prompt"] = _settings.LlmPrompt,
                 ["note_template"] = _settings.NoteTemplate,
+                ["schedule"] = new Dictionary<string, object>
+                {
+                    ["enabled"] = _settings.ScheduleEnabled,
+                    ["mode"] = _settings.ScheduleMode,
+                    ["command_template"] = _settings.ScheduleCommandTemplate,
+                    ["timeout_seconds"] = 30,
+                },
                 ["max_ocr_characters_for_llm"] = _settings.MaxOcrCharactersForLlm,
             };
 
+            var scheduleActionFailed = false;
+            var scheduleActionError = string.Empty;
+            var scheduleMessage = string.Empty;
             await foreach (var workerEvent in _services.Worker.RunCaptureJobAsync(payload, cancellationToken))
             {
                 if (workerEvent.Type == "progress" && workerEvent.Payload is JsonElement progress)
@@ -307,12 +381,49 @@ public sealed partial class MainPage : Page
                     ScreenshotPathText.Text = result.GetProperty("screenshot_path").GetString();
                     OcrPathText.Text = result.GetProperty("text_path").GetString();
                     NotePathText.Text = result.GetProperty("note_path").GetString();
+                    if (result.TryGetProperty("schedule_message", out var message))
+                    {
+                        scheduleMessage = message.GetString() ?? string.Empty;
+                    }
+                    _lastScheduleMessage = scheduleMessage;
+                    UpdateScheduleResult();
+                    if (result.TryGetProperty("schedule_action_succeeded", out var succeeded)
+                        && succeeded.ValueKind == JsonValueKind.False)
+                    {
+                        scheduleActionFailed = true;
+                    }
+                }
+            }
+
+            if (_settings.ScheduleEnabled
+                && _settings.ScheduleMode == "Graph"
+                && !string.IsNullOrWhiteSpace(scheduleMessage))
+            {
+                try
+                {
+                    await _services.GraphTodo.CreateTaskAsync(
+                        jobId,
+                        _settings.GraphClientId,
+                        "common",
+                        scheduleMessage,
+                        cancellationToken);
+                }
+                catch (GraphTodoException exception)
+                {
+                    scheduleActionFailed = true;
+                    scheduleActionError = LocalizeException(exception);
                 }
             }
 
             _failedJobId = null;
             SetStatus("StatusSaved");
-            ShowMessage(T("CaptureSavedMessage"), InfoBarSeverity.Success);
+            ShowMessage(
+                scheduleActionFailed
+                    ? scheduleActionError.Length > 0
+                        ? UiStrings.Format("ScheduleActionFailedDetail", scheduleActionError)
+                        : T("ScheduleActionFailed")
+                    : T("CaptureSavedMessage"),
+                scheduleActionFailed ? InfoBarSeverity.Warning : InfoBarSeverity.Success);
             await RefreshPendingJobsAsync(showNotification: false);
         }
         catch (OperationCanceledException)
@@ -418,6 +529,89 @@ public sealed partial class MainPage : Page
     private async void SaveSettings_Click(object sender, RoutedEventArgs e) =>
         _ = await SaveSettingsAsync();
 
+    private async void ResetSettingsButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_services is null)
+        {
+            return;
+        }
+
+        var confirmation = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = T("ResetSettingsTitle"),
+            Content = T("ResetSettingsConfirmation"),
+            PrimaryButtonText = T("ResetSettingsConfirm"),
+            CloseButtonText = T("Cancel"),
+            DefaultButton = ContentDialogButton.Close,
+        };
+        if (await confirmation.ShowAsync() != ContentDialogResult.Primary)
+        {
+            return;
+        }
+
+        var defaults = new AppSettings();
+        ResetSettingsButton.IsEnabled = false;
+        SaveSettingsButton.IsEnabled = false;
+        BackToCaptureButton.IsEnabled = false;
+        try
+        {
+            var registration = _services.Hotkey.TryRegister(defaults.Hotkey);
+            if (!registration.Success)
+            {
+                ShowMessage(T(registration.ErrorKey ?? "InvalidShortcut"), InfoBarSeverity.Error);
+                return;
+            }
+
+            try
+            {
+                var saver = new LogicalSettingsSaver(_services.Secrets);
+                await saver.SaveAsync(
+                    new Dictionary<string, string?>
+                    {
+                        ["ocr-api-key"] = string.Empty,
+                        ["context-ocr-api-key"] = string.Empty,
+                        ["llm-api-key"] = string.Empty,
+                        ["graph-oauth"] = string.Empty,
+                    },
+                    async cancellationToken =>
+                    {
+                        _ = await _services.Worker.RequestAsync<SaveResult>(
+                            "save_settings",
+                            defaults,
+                            cancellationToken);
+                    });
+            }
+            catch
+            {
+                RegisterHotkey(_settings.Hotkey);
+                throw;
+            }
+
+            _settings = defaults;
+            _graphSignedIn = false;
+            _graphDeviceCode = string.Empty;
+            OcrKeyBox.Password = string.Empty;
+            ContextOcrKeyBox.Password = string.Empty;
+            LlmKeyBox.Password = string.Empty;
+            PopulateSettings(defaults);
+            await RefreshSecretStatusAsync();
+            await RefreshGraphStatusAsync();
+            SetStatus("StatusChooseNotes");
+            ShowMessage(T("SettingsReset"), InfoBarSeverity.Success);
+        }
+        catch (Exception exception)
+        {
+            ShowError(exception);
+        }
+        finally
+        {
+            ResetSettingsButton.IsEnabled = true;
+            SaveSettingsButton.IsEnabled = true;
+            BackToCaptureButton.IsEnabled = true;
+        }
+    }
+
     private async Task<bool> SaveSettingsAsync()
     {
         if (_services is null)
@@ -426,6 +620,7 @@ public sealed partial class MainPage : Page
         }
 
         SaveSettingsButton.IsEnabled = false;
+        ResetSettingsButton.IsEnabled = false;
         BackToCaptureButton.IsEnabled = false;
         try
         {
@@ -452,6 +647,9 @@ public sealed partial class MainPage : Page
                         ["ocr-api-key"] = string.IsNullOrEmpty(OcrKeyBox.Password)
                             ? null
                             : OcrKeyBox.Password,
+                        ["context-ocr-api-key"] = string.IsNullOrEmpty(ContextOcrKeyBox.Password)
+                            ? null
+                            : ContextOcrKeyBox.Password,
                         ["llm-api-key"] = string.IsNullOrEmpty(LlmKeyBox.Password)
                             ? null
                             : LlmKeyBox.Password,
@@ -472,8 +670,10 @@ public sealed partial class MainPage : Page
 
             _settings = candidate;
             OcrKeyBox.Password = string.Empty;
+            ContextOcrKeyBox.Password = string.Empty;
             LlmKeyBox.Password = string.Empty;
             await RefreshSecretStatusAsync();
+            await RefreshGraphStatusAsync();
             SetStatus("StatusReady");
             ShowMessage(T("SettingsSaved"), InfoBarSeverity.Success);
             return true;
@@ -486,6 +686,7 @@ public sealed partial class MainPage : Page
         finally
         {
             SaveSettingsButton.IsEnabled = true;
+            ResetSettingsButton.IsEnabled = true;
             BackToCaptureButton.IsEnabled = true;
         }
     }
@@ -512,6 +713,50 @@ public sealed partial class MainPage : Page
 
     private async void TestOcr_Click(object sender, RoutedEventArgs e)
     {
+        try
+        {
+            var settings = ReadSettings();
+            await TestOcrAsync(
+                settings.OcrMode,
+                settings.SimpleOcrUrl,
+                settings.OcrAuthScheme,
+                OcrKeyBox,
+                "ocr-api-key",
+                "OcrKeyRequired");
+        }
+        catch (Exception exception)
+        {
+            ShowError(exception);
+        }
+    }
+
+    private async void TestContextOcr_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var settings = ReadSettings();
+            await TestOcrAsync(
+                settings.ContextOcrMode,
+                settings.ContextOcrUrl,
+                settings.ContextOcrAuthScheme,
+                ContextOcrKeyBox,
+                "context-ocr-api-key",
+                "ContextOcrKeyRequired");
+        }
+        catch (Exception exception)
+        {
+            ShowError(exception);
+        }
+    }
+
+    private async Task TestOcrAsync(
+        string mode,
+        string url,
+        string authScheme,
+        PasswordBox keyBox,
+        string secretName,
+        string missingKeyMessage)
+    {
         if (_services is null)
         {
             return;
@@ -529,13 +774,17 @@ public sealed partial class MainPage : Page
 
             temporary = Path.Combine(Path.GetTempPath(), $"capturenote-test-{Guid.NewGuid():N}.png");
             await WriteNewFileAsync(temporary, image.PngBytes);
-            var settings = ReadSettings();
-            var key = string.IsNullOrEmpty(OcrKeyBox.Password)
-                ? await _services.Secrets.GetAsync("ocr-api-key") ?? string.Empty
-                : OcrKeyBox.Password;
-            var endpoint = settings.OcrMode == "PaddleOcrVl16"
-                ? settings.PaddleOcrVl16Endpoint
-                : settings.PpOcrV6Endpoint;
+            var key = string.IsNullOrEmpty(keyBox.Password)
+                ? await _services.Secrets.GetAsync(secretName) ?? string.Empty
+                : keyBox.Password;
+            if (authScheme != "None" && string.IsNullOrWhiteSpace(key))
+            {
+                throw new InvalidOperationException(T(missingKeyMessage));
+            }
+            if (!TrySplitOcrUrl(url, out var baseUrl, out var endpoint))
+            {
+                throw new InvalidOperationException(T("InvalidOcrUrl"));
+            }
             var result = await _services.Worker.RequestAsync<ProviderTestResult>(
                 "test_ocr",
                 new
@@ -543,11 +792,11 @@ public sealed partial class MainPage : Page
                     png_path = temporary,
                     ocr = new
                     {
-                        mode = settings.OcrMode,
-                        base_url = settings.OcrBaseUrl,
+                        mode,
+                        base_url = baseUrl,
                         endpoint,
                         api_key = key,
-                        auth_scheme = settings.OcrAuthScheme,
+                        auth_scheme = authScheme,
                         timeout_seconds = AppSettings.DefaultRequestTimeoutSeconds,
                     },
                 });
@@ -665,29 +914,32 @@ public sealed partial class MainPage : Page
 
     private AppSettings ReadSettings()
     {
-        if (!TrySplitOcrUrl(OcrBaseUrlBox.Text, out var ocrBaseUrl, out var ocrEndpoint))
+        if (!TrySplitOcrUrl(OcrBaseUrlBox.Text, out _, out _))
         {
             throw new InvalidOperationException(T("InvalidOcrUrl"));
         }
 
-        var ocrMode = SelectedTag(OcrModeBox);
         return new()
         {
             NotesRoot = string.IsNullOrWhiteSpace(NotesRootBox.Text) ? null : NotesRootBox.Text,
             UiLanguage = SelectedTag(LanguageBox),
             Hotkey = HotkeyBox.Text,
-            OcrMode = ocrMode,
-            OcrBaseUrl = ocrBaseUrl,
-            PpOcrV6Endpoint = ocrMode == "PaddleOcrVl16" ? _settings.PpOcrV6Endpoint : ocrEndpoint,
-            PaddleOcrVl16Endpoint = ocrMode == "PaddleOcrVl16"
-                ? ocrEndpoint
-                : _settings.PaddleOcrVl16Endpoint,
+            OcrMode = SelectedTag(OcrModeBox),
             OcrAuthScheme = SelectedTag(OcrAuthBox),
+            SimpleOcrUrl = OcrBaseUrlBox.Text.Trim(),
+            ContextOcrUrl = ContextOcrUrlBox.Text.Trim(),
+            ContextOcrMode = SelectedTag(ContextOcrModeBox),
+            ContextOcrAuthScheme = SelectedTag(ContextOcrAuthBox),
+            ContextCaptureDelayMs = checked((int)ContextCaptureDelayBox.Value),
             LlmBaseUrl = LlmBaseUrlBox.Text,
             LlmModel = LlmModelBox.Text,
             LlmPrompt = PromptBox.Text,
             NoteTemplate = TemplateBox.Text,
             MaxOcrCharactersForLlm = checked((int)MaxCharactersBox.Value),
+            ScheduleEnabled = ScheduleEnabledSwitch.IsOn,
+            ScheduleMode = SelectedTag(ScheduleModeBox),
+            GraphClientId = GraphClientIdBox.Text.Trim(),
+            ScheduleCommandTemplate = ScheduleCommandBox.Text,
         };
     }
 
@@ -696,6 +948,25 @@ public sealed partial class MainPage : Page
         if (!TrySplitOcrUrl(OcrBaseUrlBox.Text, out _, out _))
         {
             return ShowValidationError("InvalidOcrUrl", OcrBaseUrlBox);
+        }
+
+        if (!TrySplitOcrUrl(ContextOcrUrlBox.Text, out _, out _))
+        {
+            return ShowValidationError("InvalidContextOcrUrl", ContextOcrUrlBox);
+        }
+
+        if (double.IsNaN(ContextCaptureDelayBox.Value)
+            || ContextCaptureDelayBox.Value is < 0 or > 5000)
+        {
+            return ShowValidationError("InvalidCaptureDelay", ContextCaptureDelayBox);
+        }
+
+        var scheduleMode = SelectedTag(ScheduleModeBox);
+        if (ScheduleEnabledSwitch.IsOn
+            && scheduleMode == "Custom"
+            && !IsValidScheduleCommand(ScheduleCommandBox.Text))
+        {
+            return ShowValidationError("InvalidScheduleCommand", ScheduleCommandBox);
         }
 
         if (!IsHttpUrl(LlmBaseUrlBox.Text))
@@ -751,8 +1022,31 @@ public sealed partial class MainPage : Page
         return true;
     }
 
-    private static string CombineOcrUrl(string baseUrl, string endpoint) =>
-        $"{baseUrl.TrimEnd('/')}/{endpoint.TrimStart('/')}";
+    private static bool IsValidScheduleCommand(string value)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(value);
+            return document.RootElement.ValueKind == JsonValueKind.Array
+                && document.RootElement.GetArrayLength() is >= 1 and <= 32
+                && document.RootElement.EnumerateArray().All(
+                    item => item.ValueKind == JsonValueKind.String
+                        && !string.IsNullOrEmpty(item.GetString()))
+                && document.RootElement.EnumerateArray().Any(
+                    item => item.GetString()!.Contains("{{message}}", StringComparison.Ordinal))
+                && document.RootElement.EnumerateArray().All(
+                    item => !item.GetString()!
+                        .Replace("{{message}}", string.Empty, StringComparison.Ordinal)
+                        .Contains("{{", StringComparison.Ordinal)
+                    && !item.GetString()!
+                        .Replace("{{message}}", string.Empty, StringComparison.Ordinal)
+                        .Contains("}}", StringComparison.Ordinal));
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
 
     private void PopulateSettings(AppSettings settings)
     {
@@ -762,23 +1056,200 @@ public sealed partial class MainPage : Page
             ApplyLanguage(settings.UiLanguage);
             NotesRootBox.Text = settings.NotesRoot ?? string.Empty;
             HotkeyBox.Text = settings.Hotkey;
-            SelectTag(OcrModeBox, settings.OcrMode);
-            var customOcr = settings.OcrMode == "Custom";
+            var selectedMode = settings.OcrMode == "Custom" ? "Custom" : "PpOcrV6";
+            SelectTag(OcrModeBox, selectedMode);
+            var customOcr = selectedMode == "Custom";
             OcrBaseUrlBox.Text = customOcr
-                ? CombineOcrUrl(settings.OcrBaseUrl, settings.PpOcrV6Endpoint)
+                ? settings.SimpleOcrUrl
                 : "https://paddleocr.aistudio-app.com/api/v2/ocr/jobs";
+            var contextMode = settings.ContextOcrMode == "Custom" ? "Custom" : "PaddleOcrVl16";
+            SelectTag(ContextOcrModeBox, contextMode);
+            ContextOcrUrlBox.Text = contextMode == "Custom"
+                ? settings.ContextOcrUrl
+                : "https://paddleocr.aistudio-app.com/api/v2/ocr/jobs";
+            SelectTag(ContextOcrAuthBox, contextMode == "Custom"
+                ? settings.ContextOcrAuthScheme
+                : "Bearer");
+            ContextCaptureDelayBox.Value = settings.ContextCaptureDelayMs;
             SelectTag(OcrAuthBox, customOcr ? settings.OcrAuthScheme : "Bearer");
             LlmBaseUrlBox.Text = settings.LlmBaseUrl;
             LlmModelBox.Text = settings.LlmModel;
             PromptBox.Text = settings.LlmPrompt;
             TemplateBox.Text = settings.NoteTemplate;
             MaxCharactersBox.Value = settings.MaxOcrCharactersForLlm;
+            ScheduleEnabledSwitch.IsOn = settings.ScheduleEnabled;
+            SelectTag(ScheduleModeBox, settings.ScheduleMode);
+            GraphClientIdBox.Text = settings.GraphClientId;
+            ScheduleCommandBox.Text = settings.ScheduleCommandTemplate;
         }
         finally
         {
             _populatingSettings = false;
             UpdateConditionalSettings();
         }
+    }
+
+    private void ScheduleEnabledSwitch_Toggled(object sender, RoutedEventArgs e)
+    {
+        UpdateScheduleSettings();
+    }
+
+    private void UpdateScheduleSettings()
+    {
+        if (GraphSchedulePanel is null || CustomSchedulePanel is null)
+        {
+            return;
+        }
+
+        var enabled = ScheduleEnabledSwitch.IsOn;
+        var isGraph = SelectedTag(ScheduleModeBox) != "Custom";
+        ScheduleModeBox.IsEnabled = enabled;
+        GraphSchedulePanel.Visibility = isGraph ? Visibility.Visible : Visibility.Collapsed;
+        CustomSchedulePanel.Visibility = isGraph ? Visibility.Collapsed : Visibility.Visible;
+        GraphSchedulePanel.IsHitTestVisible = enabled;
+        CustomSchedulePanel.IsHitTestVisible = enabled;
+        GraphSchedulePanel.Opacity = enabled ? 1 : 0.55;
+        CustomSchedulePanel.Opacity = enabled ? 1 : 0.55;
+    }
+
+    private async void GraphSignInButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_services is null || !await SaveSettingsAsync())
+        {
+            return;
+        }
+
+        GraphSignInButton.IsEnabled = false;
+        GraphSignOutButton.IsEnabled = false;
+        GraphDeviceCodePanel.Visibility = Visibility.Collapsed;
+        _graphDeviceCode = string.Empty;
+        try
+        {
+            var session = await _services.GraphTodo.StartSignInAsync(
+                _settings.GraphClientId,
+                "common");
+            _graphDeviceCode = session.UserCode;
+            GraphDeviceCodeText.Text = UiStrings.Format("GraphDeviceCode", session.UserCode);
+            GraphDeviceCodePanel.Visibility = Visibility.Visible;
+            GraphLoginStatusText.Text = T("GraphWaitingForSignIn");
+            _ = await Launcher.LaunchUriAsync(session.VerificationUriComplete ?? session.VerificationUri);
+            await _services.GraphTodo.CompleteSignInAsync(session);
+            _graphSignedIn = true;
+            UpdateGraphStatusText();
+            ShowMessage(T("GraphSignInSucceeded"), InfoBarSeverity.Success);
+        }
+        catch (Exception exception)
+        {
+            ShowError(exception);
+        }
+        finally
+        {
+            GraphDeviceCodePanel.Visibility = Visibility.Collapsed;
+            _graphDeviceCode = string.Empty;
+            GraphSignInButton.IsEnabled = true;
+            GraphSignOutButton.IsEnabled = true;
+        }
+    }
+
+    private void CopyGraphDeviceCodeButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_graphDeviceCode))
+        {
+            return;
+        }
+
+        var package = new DataPackage();
+        package.SetText(_graphDeviceCode);
+        Clipboard.SetContent(package);
+        Clipboard.Flush();
+        ShowMessage(T("GraphDeviceCodeCopied"), InfoBarSeverity.Success);
+    }
+
+    private async void GraphSignOutButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_services is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await _services.GraphTodo.SignOutAsync();
+            _graphSignedIn = false;
+            UpdateGraphStatusText();
+            ShowMessage(T("GraphSignedOutMessage"), InfoBarSeverity.Success);
+        }
+        catch (Exception exception)
+        {
+            ShowError(exception);
+        }
+    }
+
+    private async void TestGraphScheduleButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_services is null || !await SaveSettingsAsync())
+        {
+            return;
+        }
+
+        TestGraphScheduleButton.IsEnabled = false;
+        try
+        {
+            await _services.GraphTodo.CreateTaskAsync(
+                $"test-{Guid.NewGuid():N}",
+                _settings.GraphClientId,
+                "common",
+                "\u6d4b\u8bd5\u4fe1\u606f");
+            ShowMessage(T("ScheduleTestSucceeded"), InfoBarSeverity.Success);
+        }
+        catch (Exception exception)
+        {
+            ShowError(exception);
+        }
+        finally
+        {
+            TestGraphScheduleButton.IsEnabled = true;
+        }
+    }
+
+    private async Task RefreshGraphStatusAsync()
+    {
+        if (_services is null || GraphClientIdBox is null)
+        {
+            return;
+        }
+
+        var clientId = GraphClientIdBox.Text.Trim();
+        if (!Guid.TryParse(clientId, out _))
+        {
+            _graphSignedIn = false;
+            UpdateGraphStatusText();
+            return;
+        }
+
+        try
+        {
+            _graphSignedIn = await _services.GraphTodo.IsSignedInAsync(
+                clientId,
+                "common");
+            UpdateGraphStatusText();
+        }
+        catch (Exception exception)
+        {
+            ShowError(exception);
+        }
+    }
+
+    private void UpdateGraphStatusText()
+    {
+        if (GraphLoginStatusText is null || GraphClientIdBox is null)
+        {
+            return;
+        }
+
+        GraphLoginStatusText.Text = T(string.IsNullOrWhiteSpace(GraphClientIdBox.Text)
+            ? "GraphNotConfigured"
+            : _graphSignedIn ? "GraphSignedIn" : "GraphSignedOut");
     }
 
     private void RegisterHotkey(string gesture)
@@ -869,6 +1340,8 @@ public sealed partial class MainPage : Page
             ScreenshotLabel.Text = T("Screenshot");
             OcrTextLabel.Text = T("OcrText");
             DailyNoteLabel.Text = T("DailyNote");
+            ScheduleResultLabel.Text = T("ScheduleResult");
+            UpdateScheduleResult();
             OpenNoteButtonText.Text = T("OpenNote");
             OpenFolderButtonText.Text = T("OpenFolder");
             RetryButtonText.Text = T("Retry");
@@ -888,16 +1361,29 @@ public sealed partial class MainPage : Page
             AutomationProperties.SetName(HotkeyBox, T("GlobalShortcut"));
 
             OcrSectionTitle.Text = T("TextRecognition");
-            OcrModeBox.Header = T("Model");
+            SelectedOcrSectionTitle.Text = T("SelectedOcrSection");
+            ContextOcrSectionTitle.Text = T("ContextOcrSection");
+            OcrModeBox.Header = T("SelectedOcrModel");
             CustomOcrItem.Content = T("Custom");
-            OcrBaseUrlBox.Header = T("Url");
+            OcrBaseUrlBox.Header = T("SelectedOcrUrl");
+            ContextOcrUrlBox.Header = T("ContextOcrUrl");
+            ContextCaptureDelayBox.Header = T("CaptureDelay");
             OcrAuthBox.Header = T("Authentication");
             TokenAuthItem.Content = T("TokenHeader");
             ApiKeyAuthItem.Content = T("ApiKeyHeader");
             NoAuthItem.Content = T("NoAuthentication");
             OcrKeyBox.Header = T("ApiKey");
             OcrKeyBox.PlaceholderText = T("KeepSavedKey");
-            TestOcrButton.Content = T("TestOcr");
+            TestOcrButton.Content = T("TestSelectedOcr");
+            ContextOcrModeBox.Header = T("ContextOcrModel");
+            ContextCustomOcrItem.Content = T("Custom");
+            ContextOcrAuthBox.Header = T("Authentication");
+            ContextTokenAuthItem.Content = T("TokenHeader");
+            ContextApiKeyAuthItem.Content = T("ApiKeyHeader");
+            ContextNoAuthItem.Content = T("NoAuthentication");
+            ContextOcrKeyBox.Header = T("ApiKey");
+            ContextOcrKeyBox.PlaceholderText = T("KeepSavedKey");
+            TestContextOcrButton.Content = T("TestContextOcr");
 
             SummaryProviderSectionTitle.Text = T("SummaryProvider");
             LlmBaseUrlBox.Header = T("BaseUrl");
@@ -908,6 +1394,22 @@ public sealed partial class MainPage : Page
             MaxCharactersBox.Header = T("MaxCharacters");
             TestLlmButton.Content = T("TestLlm");
 
+            ScheduleSectionTitle.Text = T("ScheduleSection");
+            ScheduleEnabledSwitch.Header = T("ScheduleEnabled");
+            ScheduleModeBox.Header = T("ScheduleMode");
+            GraphScheduleItem.Content = T("MicrosoftGraph");
+            CustomScheduleItem.Content = T("CustomCommand");
+            GraphClientIdBox.Header = T("GraphClientId");
+            GraphConfigurationDescription.Text = T("GraphConfigurationDescription");
+            GraphSignInButton.Content = T("GraphSignIn");
+            GraphSignOutButton.Content = T("GraphSignOut");
+            TestGraphScheduleButton.Content = T("TestSchedule");
+            AutomationProperties.SetName(CopyGraphDeviceCodeButton, T("CopyDeviceCode"));
+            ToolTipService.SetToolTip(CopyGraphDeviceCodeButton, T("CopyDeviceCode"));
+            UpdateGraphStatusText();
+            ScheduleCommandBox.Header = T("ScheduleCommand");
+            ScheduleCommandDescription.Text = T("ScheduleCommandDescription");
+
             TemplateSectionTitle.Text = T("TemplateSection");
             SystemPromptLabel.Text = T("SystemPrompt");
             NoteTemplateLabel.Text = T("NoteTemplate");
@@ -916,6 +1418,8 @@ public sealed partial class MainPage : Page
             RefreshPreviewButton.Content = T("RefreshPreview");
             RestorePromptButton.Content = T("RestoreDefaultPrompt");
             RestoreTemplateButton.Content = T("RestoreDefaultTemplate");
+            ResetSettingsButtonText.Text = T("ResetSettings");
+            AutomationProperties.SetName(ResetSettingsButton, T("ResetSettings"));
             SaveSettingsButtonText.Text = T("SaveSettings");
             AutomationProperties.SetName(SaveSettingsButton, T("SaveSettings"));
 
@@ -939,8 +1443,14 @@ public sealed partial class MainPage : Page
     private void UpdateSecretStatus()
     {
         OcrKeyStatusText.Text = T(_ocrKeyConfigured ? "Configured" : "NotConfigured");
+        ContextOcrKeyStatusText.Text = T(_contextOcrKeyConfigured ? "Configured" : "NotConfigured");
         LlmKeyStatusText.Text = T(_llmKeyConfigured ? "Configured" : "NotConfigured");
     }
+
+    private void UpdateScheduleResult() =>
+        ScheduleResultText.Text = string.IsNullOrWhiteSpace(_lastScheduleMessage)
+            ? T("NoSchedule")
+            : _lastScheduleMessage;
 
     private static string T(string key) => UiStrings.Get(key);
 
@@ -966,6 +1476,40 @@ public sealed partial class MainPage : Page
                     "WorkerResponseInvalid",
                 _ => "OperationFailed",
             });
+        }
+
+        if (exception is GraphTodoException graphException)
+        {
+            var messageKey = graphException.Code switch
+            {
+                "graph_client_id_invalid" => "InvalidGraphClientId",
+                "graph_not_signed_in" => "GraphNotSignedInError",
+                "graph_authorization_declined" => "GraphAuthorizationDeclined",
+                "graph_device_code_expired" => "GraphDeviceCodeExpired",
+                "graph_sign_in_expired" => "GraphSignInExpired",
+                "graph_permission_denied" => "GraphPermissionDenied",
+                "graph_rate_limited" => "GraphRateLimited",
+                "graph_no_task_list" => "GraphNoTaskList",
+                _ => "GraphRequestFailed",
+            };
+            if (graphException.HttpStatusCode is not int statusCode)
+            {
+                return T(messageKey);
+            }
+
+            var operation = T(graphException.Operation switch
+            {
+                "list_tasks" => "GraphOperationListTasks",
+                "create_task" => "GraphOperationCreateTask",
+                _ => "GraphOperationUnknown",
+            });
+            return string.IsNullOrWhiteSpace(graphException.RemoteErrorCode)
+                ? UiStrings.Format("GraphRequestDiagnosticWithoutCode", operation, statusCode)
+                : UiStrings.Format(
+                    "GraphRequestDiagnostic",
+                    operation,
+                    statusCode,
+                    graphException.RemoteErrorCode);
         }
 
         return exception switch
@@ -1067,7 +1611,16 @@ public sealed partial class MainPage : Page
             return;
         }
 
-        _ocrKeyConfigured = await _services.Secrets.GetAsync("ocr-api-key") is not null;
+        var ocrKey = await _services.Secrets.GetAsync("ocr-api-key");
+        var contextOcrKey = await _services.Secrets.GetAsync("context-ocr-api-key");
+        if (contextOcrKey is null && ocrKey is not null)
+        {
+            await _services.Secrets.SetAsync("context-ocr-api-key", ocrKey);
+            contextOcrKey = ocrKey;
+        }
+
+        _ocrKeyConfigured = ocrKey is not null;
+        _contextOcrKeyConfigured = contextOcrKey is not null;
         _llmKeyConfigured = await _services.Secrets.GetAsync("llm-api-key") is not null;
         UpdateSecretStatus();
     }

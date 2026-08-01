@@ -117,6 +117,7 @@
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
                                 <TextBlock x:Name="ScreenshotLabel" />
                                 <TextBlock x:Name="ScreenshotPathText" Grid.Column="1" TextWrapping="Wrap" />
@@ -124,6 +125,8 @@
                                 <TextBlock x:Name="OcrPathText" Grid.Row="1" Grid.Column="1" TextWrapping="Wrap" />
                                 <TextBlock x:Name="DailyNoteLabel" Grid.Row="2" />
                                 <TextBlock x:Name="NotePathText" Grid.Row="2" Grid.Column="1" TextWrapping="Wrap" />
+                                <TextBlock x:Name="ScheduleResultLabel" Grid.Row="3" />
+                                <TextBlock x:Name="ScheduleResultText" Grid.Row="3" Grid.Column="1" TextWrapping="Wrap" />
                             </Grid>
 
                             <StackPanel Orientation="Horizontal" Spacing="8">
@@ -190,16 +193,25 @@
                             VerticalAlignment="Center"
                             FontSize="24"
                             FontWeight="SemiBold" />
-                        <Button
-                            x:Name="SaveSettingsButton"
-                            Grid.Column="2"
-                            Click="SaveSettings_Click"
-                            Style="{StaticResource AccentButtonStyle}">
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                <SymbolIcon Symbol="Save" />
-                                <TextBlock x:Name="SaveSettingsButtonText" />
-                            </StackPanel>
-                        </Button>
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
+                            <Button
+                                x:Name="ResetSettingsButton"
+                                Click="ResetSettingsButton_Click">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <SymbolIcon Symbol="Undo" />
+                                    <TextBlock x:Name="ResetSettingsButtonText" />
+                                </StackPanel>
+                            </Button>
+                            <Button
+                                x:Name="SaveSettingsButton"
+                                Click="SaveSettings_Click"
+                                Style="{StaticResource AccentButtonStyle}">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <SymbolIcon Symbol="Save" />
+                                    <TextBlock x:Name="SaveSettingsButtonText" />
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
                     </Grid>
 
                     <Rectangle
@@ -252,12 +264,14 @@
                         <Rectangle Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
 
                         <StackPanel Spacing="12">
-                            <Grid ColumnSpacing="12">
+                            <TextBlock x:Name="OcrSectionTitle" FontSize="18" FontWeight="SemiBold" />
+
+                            <Grid ColumnSpacing="12" Margin="0,4,0,0">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <TextBlock x:Name="OcrSectionTitle" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                <TextBlock x:Name="SelectedOcrSectionTitle" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
                                 <Button x:Name="TestOcrButton" Grid.Column="1" Click="TestOcr_Click" />
                             </Grid>
                             <Grid ColumnSpacing="16">
@@ -267,7 +281,6 @@
                                 </Grid.ColumnDefinitions>
                                 <ComboBox x:Name="OcrModeBox" SelectedIndex="0" SelectionChanged="OcrModeBox_SelectionChanged">
                                     <ComboBoxItem Content="PP-OCRv6" Tag="PpOcrV6" />
-                                    <ComboBoxItem Content="PaddleOCR-VL-1.6" Tag="PaddleOcrVl16" />
                                     <ComboBoxItem x:Name="CustomOcrItem" Tag="Custom" />
                                 </ComboBox>
                                 <ComboBox x:Name="OcrAuthBox" Grid.Column="1" SelectedIndex="0" SelectionChanged="OcrAuthBox_SelectionChanged">
@@ -282,6 +295,44 @@
                                 <PasswordBox x:Name="OcrKeyBox" PasswordRevealMode="Peek" />
                                 <TextBlock x:Name="OcrKeyStatusText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             </StackPanel>
+
+                            <Rectangle Height="1" Margin="0,4" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
+
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="ContextOcrSectionTitle" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                <Button x:Name="TestContextOcrButton" Grid.Column="1" Click="TestContextOcr_Click" />
+                            </Grid>
+                            <Grid ColumnSpacing="16">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <ComboBox x:Name="ContextOcrModeBox" SelectedIndex="0" SelectionChanged="ContextOcrModeBox_SelectionChanged">
+                                    <ComboBoxItem Content="PaddleOCR-VL-1.6" Tag="PaddleOcrVl16" />
+                                    <ComboBoxItem x:Name="ContextCustomOcrItem" Tag="Custom" />
+                                </ComboBox>
+                                <ComboBox x:Name="ContextOcrAuthBox" Grid.Column="1" SelectedIndex="0" SelectionChanged="ContextOcrAuthBox_SelectionChanged">
+                                    <ComboBoxItem x:Name="ContextBearerAuthItem" Content="Authorization: Bearer" Tag="Bearer" />
+                                    <ComboBoxItem x:Name="ContextTokenAuthItem" Tag="token" />
+                                    <ComboBoxItem x:Name="ContextApiKeyAuthItem" Tag="X-API-Key" />
+                                    <ComboBoxItem x:Name="ContextNoAuthItem" Tag="None" />
+                                </ComboBox>
+                            </Grid>
+                            <TextBox x:Name="ContextOcrUrlBox" />
+                            <StackPanel x:Name="ContextOcrCredentialPanel" Spacing="6">
+                                <PasswordBox x:Name="ContextOcrKeyBox" PasswordRevealMode="Peek" />
+                                <TextBlock x:Name="ContextOcrKeyStatusText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+                            <NumberBox
+                                x:Name="ContextCaptureDelayBox"
+                                Minimum="0"
+                                Maximum="5000"
+                                SmallChange="50"
+                                SpinButtonPlacementMode="Compact" />
                         </StackPanel>
 
                         <Rectangle Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
@@ -306,7 +357,72 @@
                             <TextBlock x:Name="LlmBaseUrlDescription" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
                             <PasswordBox x:Name="LlmKeyBox" PasswordRevealMode="Peek" />
                             <TextBlock x:Name="LlmKeyStatusText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                            <NumberBox x:Name="MaxCharactersBox" Minimum="100" Maximum="2000000" SpinButtonPlacementMode="Compact" />
+                            <NumberBox x:Name="MaxCharactersBox" Minimum="100" Maximum="2000000" SpinButtonPlacementMode="Hidden" />
+                        </StackPanel>
+
+                        <Rectangle Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
+
+                        <StackPanel Spacing="12">
+                            <TextBlock x:Name="ScheduleSectionTitle" FontSize="18" FontWeight="SemiBold" />
+                            <ToggleSwitch
+                                x:Name="ScheduleEnabledSwitch"
+                                Toggled="ScheduleEnabledSwitch_Toggled" />
+                            <ComboBox
+                                x:Name="ScheduleModeBox"
+                                SelectionChanged="ScheduleModeBox_SelectionChanged">
+                                <ComboBoxItem x:Name="GraphScheduleItem" Tag="Graph" />
+                                <ComboBoxItem x:Name="CustomScheduleItem" Tag="Custom" />
+                            </ComboBox>
+                            <StackPanel x:Name="GraphSchedulePanel" Spacing="8">
+                                <TextBox x:Name="GraphClientIdBox" />
+                                <TextBlock
+                                    x:Name="GraphConfigurationDescription"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    TextWrapping="Wrap" />
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Button x:Name="GraphSignInButton" Click="GraphSignInButton_Click" />
+                                    <Button x:Name="GraphSignOutButton" Click="GraphSignOutButton_Click" />
+                                    <Button x:Name="TestGraphScheduleButton" Click="TestGraphScheduleButton_Click" />
+                                </StackPanel>
+                                <TextBlock
+                                    x:Name="GraphLoginStatusText"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    TextWrapping="Wrap" />
+                                <Grid
+                                    x:Name="GraphDeviceCodePanel"
+                                    ColumnSpacing="8"
+                                    HorizontalAlignment="Left"
+                                    Visibility="Collapsed">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock
+                                        x:Name="GraphDeviceCodeText"
+                                        FontWeight="SemiBold"
+                                        TextWrapping="Wrap"
+                                        VerticalAlignment="Center" />
+                                    <Button
+                                        x:Name="CopyGraphDeviceCodeButton"
+                                        Grid.Column="1"
+                                        Width="32"
+                                        Height="32"
+                                        Padding="0"
+                                        Click="CopyGraphDeviceCodeButton_Click">
+                                        <FontIcon FontFamily="Segoe Fluent Icons" FontSize="14" Glyph="&#xE8C8;" />
+                                    </Button>
+                                </Grid>
+                            </StackPanel>
+                            <StackPanel x:Name="CustomSchedulePanel" Spacing="8" Visibility="Collapsed">
+                                <TextBox
+                                    x:Name="ScheduleCommandBox"
+                                    AcceptsReturn="True"
+                                    TextWrapping="Wrap" />
+                                <TextBlock
+                                    x:Name="ScheduleCommandDescription"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    TextWrapping="Wrap" />
+                            </StackPanel>
                         </StackPanel>
 
                         <Rectangle Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />

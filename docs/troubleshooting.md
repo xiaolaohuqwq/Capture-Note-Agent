@@ -10,7 +10,7 @@ Choose another combination containing Ctrl, Alt, Shift, or Win plus one letter, 
 
 ## Provider request fails
 
-Use the exact provider Base URL, endpoint, authentication scheme, and model ID. Custom LLM providers that require `/v1` need it included in Base URL. A 401/403 means the configured credential was rejected; 429 means the provider rate limit was reached.
+Use the exact complete OCR URL, authentication scheme, LLM Base URL, and model ID. Custom LLM providers that require `/v1` need it included in Base URL. A 401/403 means the configured credential was rejected; 429 means the provider rate limit was reached.
 
 ## Retry behavior
 

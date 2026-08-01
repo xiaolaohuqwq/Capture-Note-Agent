@@ -1,6 +1,6 @@
 [project]
 name = "capturenote-worker"
-version = "0.1.0"
+version = "1.0.0"
 description = "CaptureNoteAgent JSONL worker"
 readme = "README.md"
 authors = [

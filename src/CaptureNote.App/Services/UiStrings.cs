@@ -21,6 +21,8 @@ internal static class UiStrings
             ["Screenshot"] = "截图文件",
             ["OcrText"] = "OCR 文本",
             ["DailyNote"] = "笔记",
+            ["ScheduleResult"] = "日程",
+            ["NoSchedule"] = "无",
             ["OpenNote"] = "查看文件",
             ["OpenFolder"] = "查看目录",
             ["Retry"] = "重试失败任务",
@@ -52,7 +54,7 @@ internal static class UiStrings
             ["TemplateSection"] = "提示词与模板",
             ["SystemPrompt"] = "系统提示词",
             ["NoteTemplate"] = "笔记模板",
-            ["TemplateVariables"] = "变量：summary、screenshot_file、text_file、captured_at、ocr_model",
+            ["TemplateVariables"] = "变量：captured_at、summary、screenshot_file、screenshot_fullfile、text_file、favicon",
             ["Preview"] = "预览",
             ["RefreshPreview"] = "刷新预览",
             ["RestoreDefaultPrompt"] = "恢复默认提示词",
@@ -121,6 +123,8 @@ internal static class UiStrings
             ["Screenshot"] = "Screenshot",
             ["OcrText"] = "OCR text",
             ["DailyNote"] = "Daily note",
+            ["ScheduleResult"] = "Schedule",
+            ["NoSchedule"] = "None",
             ["OpenNote"] = "Open note",
             ["OpenFolder"] = "Open notes folder",
             ["Retry"] = "Retry failed job",
@@ -152,7 +156,7 @@ internal static class UiStrings
             ["TemplateSection"] = "Prompt and note template",
             ["SystemPrompt"] = "System prompt",
             ["NoteTemplate"] = "Note template",
-            ["TemplateVariables"] = "Variables: summary, screenshot_file, text_file, captured_at, ocr_model",
+            ["TemplateVariables"] = "Variables: captured_at, summary, screenshot_file, screenshot_fullfile, text_file, favicon",
             ["Preview"] = "Preview",
             ["RefreshPreview"] = "Refresh preview",
             ["RestoreDefaultPrompt"] = "Restore default prompt",
@@ -202,16 +206,156 @@ internal static class UiStrings
             ["PendingRetry"] = "An incomplete capture can be retried.",
         };
 
+    private static readonly IReadOnlyDictionary<string, string> ChineseAgent =
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["Summarized"] = "\u573a\u666f\u51b3\u7b56",
+            ["SummaryProvider"] = "LLM \u51b3\u7b56",
+            ["SelectedOcrSection"] = "\u9009\u533a\u6587\u5b57\u8bc6\u522b",
+            ["ContextOcrSection"] = "\u5168\u5c4f\u4e0a\u4e0b\u6587\u8bc6\u522b",
+            ["SelectedOcrModel"] = "\u9009\u533a OCR \u6a21\u578b",
+            ["ContextOcrModel"] = "\u5168\u5c4f OCR \u6a21\u578b",
+            ["SelectedOcrUrl"] = "\u9009\u533a OCR URL",
+            ["ContextOcrUrl"] = "\u5168\u5c4f\u4e0a\u4e0b\u6587 OCR URL",
+            ["TestSelectedOcr"] = "\u6d4b\u8bd5\u9009\u533a OCR",
+            ["TestContextOcr"] = "\u6d4b\u8bd5\u5168\u5c4f OCR",
+            ["CaptureDelay"] = "\u5168\u5c4f\u622a\u56fe\u5ef6\u8fdf\uff08\u6beb\u79d2\uff09",
+            ["ScheduleSection"] = "\u65e5\u7a0b\u52a8\u4f5c",
+            ["ScheduleEnabled"] = "\u8bc6\u522b\u5230\u65e5\u7a0b\u65f6\u81ea\u52a8\u521b\u5efa Microsoft To Do \u4efb\u52a1",
+            ["ScheduleMode"] = "\u6267\u884c\u65b9\u5f0f",
+            ["MicrosoftGraph"] = "Microsoft Graph",
+            ["CustomCommand"] = "\u81ea\u5b9a\u4e49\u547d\u4ee4",
+            ["GraphClientId"] = "\u5e94\u7528 (Client) ID",
+            ["GraphConfigurationDescription"] = "\u53ea\u9700 Tasks.ReadWrite \u59d4\u6258\u6743\u9650\uff0c\u4e0d\u9700\u8981 Client Secret\u3002",
+            ["GraphSignIn"] = "\u767b\u5f55 Microsoft To Do",
+            ["GraphSignOut"] = "\u9000\u51fa\u767b\u5f55",
+            ["TestSchedule"] = "\u6d4b\u8bd5\u65e5\u7a0b",
+            ["ScheduleTestSucceeded"] = "\u5df2\u5728 Microsoft To Do \u4e2d\u521b\u5efa\u201c\u6d4b\u8bd5\u4fe1\u606f\u201d\u3002",
+            ["GraphNotConfigured"] = "\u5c1a\u672a\u586b\u5199 Client ID\u3002",
+            ["GraphSignedIn"] = "\u5df2\u6388\u6743 Microsoft To Do\u3002",
+            ["GraphSignedOut"] = "\u5c1a\u672a\u767b\u5f55 Microsoft To Do\u3002",
+            ["GraphWaitingForSignIn"] = "\u8bf7\u5728\u6d4f\u89c8\u5668\u4e2d\u5b8c\u6210 Microsoft \u6388\u6743\u3002",
+            ["GraphDeviceCode"] = "\u8bbe\u5907\u4ee3\u7801\uff1a{0}",
+            ["CopyDeviceCode"] = "\u590d\u5236\u8bbe\u5907\u4ee3\u7801",
+            ["GraphDeviceCodeCopied"] = "\u8bbe\u5907\u4ee3\u7801\u5df2\u590d\u5236\u3002",
+            ["ResetSettings"] = "\u91cd\u7f6e\u8bbe\u7f6e",
+            ["ResetSettingsTitle"] = "\u91cd\u7f6e\u6240\u6709\u8bbe\u7f6e\uff1f",
+            ["ResetSettingsConfirmation"] = "\u5c06\u6062\u590d\u6240\u6709\u9ed8\u8ba4\u503c\uff0c\u5e76\u6e05\u9664\u5df2\u4fdd\u5b58\u7684 API \u5bc6\u94a5\u548c Microsoft To Do \u6388\u6743\u3002\u5df2\u751f\u6210\u7684\u7b14\u8bb0\u548c\u56fe\u7247\u4e0d\u4f1a\u88ab\u5220\u9664\u3002",
+            ["ResetSettingsConfirm"] = "\u786e\u8ba4\u91cd\u7f6e",
+            ["Cancel"] = "\u53d6\u6d88",
+            ["SettingsReset"] = "\u6240\u6709\u8bbe\u7f6e\u5df2\u6062\u590d\u4e3a\u9ed8\u8ba4\u503c\u3002",
+            ["GraphSignInSucceeded"] = "Microsoft To Do \u767b\u5f55\u6210\u529f\u3002",
+            ["GraphSignedOutMessage"] = "\u5df2\u5220\u9664\u672c\u673a\u4fdd\u5b58\u7684 Microsoft To Do \u6388\u6743\u3002",
+            ["ScheduleCommand"] = "\u547d\u4ee4\u53c2\u6570\u6a21\u677f",
+            ["ScheduleCommandDescription"] = "\u4f7f\u7528 JSON \u53c2\u6570\u6570\u7ec4\uff0c\u4ec5\u63d0\u4f9b {{message}} \u53d8\u91cf\u3002\u9ed8\u8ba4 todo \u547d\u4ee4\u9700\u81ea\u884c\u5b89\u88c5\u5e76\u767b\u5f55\u5bf9\u5e94 CLI\u3002",
+            ["InvalidContextOcrUrl"] = "\u8bf7\u8f93\u5165\u5305\u542b\u63a5\u53e3\u8def\u5f84\u7684\u6709\u6548\u5168\u5c4f OCR URL\u3002",
+            ["ContextOcrKeyRequired"] = "\u5c1a\u672a\u914d\u7f6e\u5168\u5c4f OCR API \u5bc6\u94a5\u3002\u622a\u56fe\u5df2\u4fdd\u5b58\uff0c\u8bf7\u5728\u8bbe\u7f6e\u4e2d\u586b\u5199\u5bc6\u94a5\u540e\u91cd\u8bd5\u3002",
+            ["InvalidCaptureDelay"] = "\u5168\u5c4f\u622a\u56fe\u5ef6\u8fdf\u5fc5\u987b\u4ecb\u4e8e 0 \u5230 5000 \u6beb\u79d2\u3002",
+            ["InvalidScheduleCommand"] = "\u547d\u4ee4\u6a21\u677f\u5fc5\u987b\u662f\u5305\u542b {{message}} \u7684 JSON \u5b57\u7b26\u4e32\u6570\u7ec4\u3002",
+            ["InvalidGraphClientId"] = "\u8bf7\u586b\u5199 Microsoft Entra \u5e94\u7528\u7684\u6709\u6548 Client ID\u3002",
+            ["GraphNotSignedInError"] = "\u7b14\u8bb0\u5df2\u4fdd\u5b58\uff0c\u4f46 Microsoft To Do \u5c1a\u672a\u767b\u5f55\u3002\u8bf7\u5728\u8bbe\u7f6e\u4e2d\u5b8c\u6210\u6388\u6743\u3002",
+            ["GraphAuthorizationDeclined"] = "Microsoft \u6388\u6743\u5df2\u88ab\u62d2\u7edd\u3002",
+            ["GraphDeviceCodeExpired"] = "Microsoft \u767b\u5f55\u4ee3\u7801\u5df2\u8fc7\u671f\uff0c\u8bf7\u91cd\u65b0\u767b\u5f55\u3002",
+            ["GraphSignInExpired"] = "Microsoft To Do \u6388\u6743\u5df2\u5931\u6548\uff0c\u8bf7\u91cd\u65b0\u767b\u5f55\u3002",
+            ["GraphPermissionDenied"] = "Microsoft Graph \u62d2\u7edd\u4e86\u8bf7\u6c42\uff0c\u8bf7\u786e\u8ba4\u5df2\u6388\u4e88 Tasks.ReadWrite \u59d4\u6258\u6743\u9650\u3002",
+            ["GraphRateLimited"] = "Microsoft Graph \u8bf7\u6c42\u8fc7\u4e8e\u9891\u7e41\uff0c\u8bf7\u7a0d\u540e\u91cd\u8bd5\u3002",
+            ["GraphNoTaskList"] = "Microsoft To Do \u4e2d\u6ca1\u6709\u53ef\u7528\u7684\u4efb\u52a1\u5217\u8868\u3002",
+            ["GraphRequestFailed"] = "Microsoft Graph \u8bf7\u6c42\u5931\u8d25\uff0c\u8bf7\u68c0\u67e5\u7f51\u7edc\u548c\u5e94\u7528\u914d\u7f6e\u3002",
+            ["GraphOperationListTasks"] = "\u8bfb\u53d6\u4efb\u52a1\u5217\u8868",
+            ["GraphOperationCreateTask"] = "\u521b\u5efa\u4efb\u52a1",
+            ["GraphOperationUnknown"] = "\u8bf7\u6c42 Graph",
+            ["GraphRequestDiagnostic"] = "Microsoft Graph \u8bf7\u6c42\u5931\u8d25\uff08{0}\uff0cHTTP {1}\uff0c{2}\uff09\u3002",
+            ["GraphRequestDiagnosticWithoutCode"] = "Microsoft Graph \u8bf7\u6c42\u5931\u8d25\uff08{0}\uff0cHTTP {1}\uff09\u3002",
+            ["ScheduleActionFailed"] = "\u7b14\u8bb0\u5df2\u4fdd\u5b58\uff0c\u4f46\u65e5\u7a0b\u547d\u4ee4\u6267\u884c\u5931\u8d25\u3002\u8bf7\u68c0\u67e5\u547d\u4ee4\u6a21\u677f\u548c CLI \u914d\u7f6e\u3002",
+            ["ScheduleActionFailedDetail"] = "\u7b14\u8bb0\u5df2\u4fdd\u5b58\uff0c\u4f46\u65e5\u7a0b\u4efb\u52a1\u521b\u5efa\u5931\u8d25\uff1a{0}",
+            ["TemplateVariables"] = "\u53d8\u91cf\uff1acaptured_at\u3001summary\u3001screenshot_file\u3001screenshot_fullfile\u3001text_file\u3001favicon",
+        };
+
+    private static readonly IReadOnlyDictionary<string, string> EnglishAgent =
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["Summarized"] = "Scene decided",
+            ["SummaryProvider"] = "LLM decision",
+            ["SelectedOcrSection"] = "Selection text recognition",
+            ["ContextOcrSection"] = "Full-screen context recognition",
+            ["SelectedOcrModel"] = "Selection OCR model",
+            ["ContextOcrModel"] = "Full-screen OCR model",
+            ["SelectedOcrUrl"] = "Selection OCR URL",
+            ["ContextOcrUrl"] = "Full-screen context OCR URL",
+            ["TestSelectedOcr"] = "Test selection OCR",
+            ["TestContextOcr"] = "Test full-screen OCR",
+            ["CaptureDelay"] = "Full-screen capture delay (ms)",
+            ["ScheduleSection"] = "Schedule action",
+            ["ScheduleEnabled"] = "Create a Microsoft To Do task when a schedule is detected",
+            ["ScheduleMode"] = "Action method",
+            ["MicrosoftGraph"] = "Microsoft Graph",
+            ["CustomCommand"] = "Custom command",
+            ["GraphClientId"] = "Application (client) ID",
+            ["GraphConfigurationDescription"] = "Only delegated Tasks.ReadWrite permission is required; no client secret is used.",
+            ["GraphSignIn"] = "Sign in to Microsoft To Do",
+            ["GraphSignOut"] = "Sign out",
+            ["TestSchedule"] = "Test schedule",
+            ["ScheduleTestSucceeded"] = "Created \"\u6d4b\u8bd5\u4fe1\u606f\" in Microsoft To Do.",
+            ["GraphNotConfigured"] = "Enter a client ID to configure Microsoft To Do.",
+            ["GraphSignedIn"] = "Microsoft To Do is authorized.",
+            ["GraphSignedOut"] = "Microsoft To Do is not signed in.",
+            ["GraphWaitingForSignIn"] = "Complete Microsoft authorization in your browser.",
+            ["GraphDeviceCode"] = "Device code: {0}",
+            ["CopyDeviceCode"] = "Copy device code",
+            ["GraphDeviceCodeCopied"] = "Device code copied.",
+            ["ResetSettings"] = "Reset settings",
+            ["ResetSettingsTitle"] = "Reset all settings?",
+            ["ResetSettingsConfirmation"] = "This restores every default value and clears saved API keys and Microsoft To Do authorization. Existing notes and images are not deleted.",
+            ["ResetSettingsConfirm"] = "Reset",
+            ["Cancel"] = "Cancel",
+            ["SettingsReset"] = "All settings were restored to their defaults.",
+            ["GraphSignInSucceeded"] = "Microsoft To Do sign-in succeeded.",
+            ["GraphSignedOutMessage"] = "The saved Microsoft To Do authorization was removed from this device.",
+            ["ScheduleCommand"] = "Command argument template",
+            ["ScheduleCommandDescription"] = "Use a JSON argument array with only the {{message}} variable. The default todo command requires a separately installed and authenticated CLI.",
+            ["InvalidContextOcrUrl"] = "Enter a valid full-screen OCR URL including its endpoint path.",
+            ["ContextOcrKeyRequired"] = "The full-screen OCR API key is not configured. The screenshots were saved; add the key in Settings and retry.",
+            ["InvalidCaptureDelay"] = "The full-screen capture delay must be between 0 and 5000 ms.",
+            ["InvalidScheduleCommand"] = "The command template must be a JSON string array containing {{message}}.",
+            ["InvalidGraphClientId"] = "Enter a valid client ID for the Microsoft Entra application.",
+            ["GraphNotSignedInError"] = "The note was saved, but Microsoft To Do is not signed in. Complete authorization in Settings.",
+            ["GraphAuthorizationDeclined"] = "Microsoft authorization was declined.",
+            ["GraphDeviceCodeExpired"] = "The Microsoft sign-in code expired. Start sign-in again.",
+            ["GraphSignInExpired"] = "Microsoft To Do authorization expired. Sign in again.",
+            ["GraphPermissionDenied"] = "Microsoft Graph denied the request. Confirm that delegated Tasks.ReadWrite permission is granted.",
+            ["GraphRateLimited"] = "Microsoft Graph is rate limiting requests. Try again later.",
+            ["GraphNoTaskList"] = "No usable task list was found in Microsoft To Do.",
+            ["GraphRequestFailed"] = "The Microsoft Graph request failed. Check the network and application configuration.",
+            ["GraphOperationListTasks"] = "reading task lists",
+            ["GraphOperationCreateTask"] = "creating a task",
+            ["GraphOperationUnknown"] = "requesting Graph",
+            ["GraphRequestDiagnostic"] = "The Microsoft Graph request failed ({0}, HTTP {1}, {2}).",
+            ["GraphRequestDiagnosticWithoutCode"] = "The Microsoft Graph request failed ({0}, HTTP {1}).",
+            ["ScheduleActionFailed"] = "The note was saved, but the schedule command failed. Check the command template and CLI configuration.",
+            ["ScheduleActionFailedDetail"] = "The note was saved, but the schedule task could not be created: {0}",
+            ["TemplateVariables"] = "Variables: captured_at, summary, screenshot_file, screenshot_fullfile, text_file, favicon",
+        };
+
     public static string CurrentLanguage { get; private set; } = "zh-CN";
 
     public static void SetLanguage(string language) =>
         CurrentLanguage = language == "en-US" ? "en-US" : "zh-CN";
 
-    public static string Get(string key) =>
-        (CurrentLanguage == "en-US" ? English : Chinese)[key];
+    public static string Get(string key)
+    {
+        var extension = CurrentLanguage == "en-US" ? EnglishAgent : ChineseAgent;
+        if (extension.TryGetValue(key, out var value))
+        {
+            return value;
+        }
+        return (CurrentLanguage == "en-US" ? English : Chinese)[key];
+    }
 
     public static bool IsCurrentLanguageValue(string value) =>
-        (CurrentLanguage == "en-US" ? English : Chinese).Values.Contains(value, StringComparer.Ordinal);
+        (CurrentLanguage == "en-US" ? English : Chinese).Values.Contains(value, StringComparer.Ordinal)
+        || (CurrentLanguage == "en-US" ? EnglishAgent : ChineseAgent).Values.Contains(
+            value,
+            StringComparer.Ordinal);
 
     public static string Format(string key, params object[] arguments) =>
         string.Format(System.Globalization.CultureInfo.CurrentCulture, Get(key), arguments);

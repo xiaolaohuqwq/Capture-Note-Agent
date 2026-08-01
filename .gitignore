@@ -1,3 +1,6 @@
+plan.md
+sample*.py
+sample*.[pP][nN][gG]
 .env
 .env.*
 !.env.example
